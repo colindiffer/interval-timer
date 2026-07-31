@@ -175,9 +175,8 @@ export default function SettingsScreen() {
         ? t('settings.removeAdsPrice', { price: removeAdsProduct.displayPrice })
         : cachedRemoveAdsPrice
           ? t('settings.removeAdsPrice', { price: cachedRemoveAdsPrice })
-        : storeConnected
-          ? t('settings.purchaseUnavailable')
-          : t('settings.storeUnavailable')
+        : t('settings.oneOffPurchase')
+  const hasLivePrice = Boolean(removeAdsProduct || cachedRemoveAdsPrice)
   return (
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
@@ -546,8 +545,10 @@ export default function SettingsScreen() {
             </View>
             {!adFree ? (
               <View style={styles.purchaseMeta}>
-                <Text style={styles.purchasePrice}>{removeAdsSummary}</Text>
-                {(removeAdsProduct || cachedRemoveAdsPrice) && (
+                <Text style={[styles.purchasePrice, !hasLivePrice && styles.purchasePriceMuted]}>
+                  {removeAdsSummary}
+                </Text>
+                {hasLivePrice && (
                   <Text style={styles.taxNote}>{t('settings.priceIncludesTax')}</Text>
                 )}
               </View>
@@ -1403,6 +1404,10 @@ function createStyles(C: ReturnType<typeof useColors>) {
       color: C.accent,
       textAlign: 'right',
       lineHeight: 24,
+    },
+    purchasePriceMuted: {
+      color: C.textSecondary,
+      fontWeight: FontWeight.semibold,
     },
     taxNote: {
       fontSize: FontSize.xs,
