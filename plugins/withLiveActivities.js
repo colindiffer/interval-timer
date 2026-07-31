@@ -81,30 +81,30 @@ const withWidgetExtension = (config) => {
 
     // Check if target already exists
     const existingTarget = xcodeProject.pbxTargetByName(widgetName)
-    if (existingTarget) {
-      return mod
+    let target = existingTarget
+
+    if (!target) {
+      // Add widget extension target
+      target = xcodeProject.addTarget(
+        widgetName,
+        'app_extension',
+        widgetName,
+        widgetBundleId
+      )
+
+      // Add build phase for Swift files
+      xcodeProject.addBuildPhase(
+        swiftFiles.map(f => `${widgetName}/${f}`),
+        'PBXSourcesBuildPhase',
+        'Sources',
+        target.uuid
+      )
+
+      // Add required frameworks
+      xcodeProject.addFramework('SwiftUI.framework', { target: target.uuid })
+      xcodeProject.addFramework('WidgetKit.framework', { target: target.uuid })
+      xcodeProject.addFramework('ActivityKit.framework', { target: target.uuid })
     }
-
-    // Add widget extension target
-    const target = xcodeProject.addTarget(
-      widgetName,
-      'app_extension',
-      widgetName,
-      widgetBundleId
-    )
-
-    // Add build phase for Swift files
-    xcodeProject.addBuildPhase(
-      swiftFiles.map(f => `${widgetName}/${f}`),
-      'PBXSourcesBuildPhase',
-      'Sources',
-      target.uuid
-    )
-
-    // Add required frameworks
-    xcodeProject.addFramework('SwiftUI.framework', { target: target.uuid })
-    xcodeProject.addFramework('WidgetKit.framework', { target: target.uuid })
-    xcodeProject.addFramework('ActivityKit.framework', { target: target.uuid })
 
     // Set build settings
     const configurations = xcodeProject.pbxXCBuildConfigurationSection()
@@ -122,6 +122,9 @@ const withWidgetExtension = (config) => {
         config.buildSettings.PRODUCT_BUNDLE_IDENTIFIER = widgetBundleId
         config.buildSettings.INFOPLIST_FILE = `${widgetName}/${widgetName}-Info.plist`
         config.buildSettings.SKIP_INSTALL = 'NO'
+        config.buildSettings.CURRENT_PROJECT_VERSION = '1'
+        config.buildSettings.MARKETING_VERSION = '1.0.7'
+        config.buildSettings.VERSIONING_SYSTEM = 'apple-generic'
       }
     }
 

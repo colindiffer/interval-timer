@@ -5,12 +5,12 @@ A phone-first interval timer focused on fast setup, clear mid-workout controls, 
 > "What phase am I on, how long is left, and what comes next?"
 
 ## Current product shape
-- Phone only
+- iPhone, iPad, and Android
 - Local-first runtime
 - Simple but well designed
-- Firebase native foundation added, but cloud features are not live yet
-- No monetisation logic for now
-- Placeholder ad surfaces only
+- Firebase native foundation added, with optional account sign-in and manual workout sync
+- One-time `Remove ads` purchase is live in settings
+- Current ad surfaces are still placeholder/test implementations
 - No video ads
 
 ## Current stack
@@ -59,8 +59,8 @@ A phone-first interval timer focused on fast setup, clear mid-workout controls, 
 - Firebase packages are installed and wrapped in `src/lib/firebase.ts`
 - Native Firebase files are present for iOS and Android
 - Expo config is set up with `@react-native-firebase/app`
-- No sign-in flow is built yet
-- No Firestore reads or writes are active yet
+- Sign-in flow is built for Google, Apple, and email/password
+- Firestore sync is available as an explicit manual upload/restore flow
 - No analytics events are wired yet
 
 ## Current settings
@@ -71,10 +71,10 @@ A phone-first interval timer focused on fast setup, clear mid-workout controls, 
 - Phase colour selection
 
 ## Ads
-- Inline ad placeholders in `Create`
-- Inline ad placeholders in `Library`
-- Inline ad placeholders in `History`
-- Banner placeholder in `Settings`
+- Inline ad placeholders or test inventory in `Create`
+- Inline ad placeholders or test inventory in `Library`
+- Inline ad placeholders or test inventory in `History`
+- Banner placeholder or test inventory in `Settings`
 - No ads on active workout
 - No video ads
 
@@ -83,10 +83,10 @@ A phone-first interval timer focused on fast setup, clear mid-workout controls, 
 - iOS background execution is still not implemented
 - Android notification actions currently rely on a local patch inside `node_modules/react-native-background-actions`
 - Audio uses local cue files and `expo-speech`; background cue behaviour is currently Android-focused
-- Firebase is installed but not yet driving product logic
+- Firebase currently handles sign-in and optional manual workout sync
 - Native Firebase modules will need a dev build / native run once those code paths are used at runtime
 - Watch support is not in scope yet
-- Monetisation is intentionally deferred
+- Ad implementation still needs production inventory and final release validation
 
 ## Docs
 - [Plan](./PLAN.md)

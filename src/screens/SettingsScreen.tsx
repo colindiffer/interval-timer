@@ -1,7 +1,7 @@
 import React, { useCallback, useRef, useState } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, Switch, TouchableOpacity,
-  TextInput, Alert, ActivityIndicator, Linking,
+  TextInput, Alert, ActivityIndicator, Linking, Platform,
 } from 'react-native'
 import * as StoreReview from 'expo-store-review'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -29,7 +29,11 @@ import { GoogleIcon } from '../components/AuthIcons'
 import { pushToCloud, pullFromCloud } from '../data/syncService'
 import { t, useI18n } from '../i18n'
 
-const APP_VERSION = '1.0.6'
+const APP_VERSION = '1.0.7'
+const APP_STORE_URL = 'https://apps.apple.com/app/id6761573911'
+const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.differapps.intervaltimer'
+const SUPPORT_URL = 'https://colindiffer.github.io/flash-support.html'
+const PRIVACY_POLICY_URL = 'https://colindiffer.github.io/privacy_policy_interval_timer.html'
 const FINAL_COUNT_OPTIONS = [0, 3, 5]
 const SOUND_THEMES: SoundThemeId[] = [
   'beep',
@@ -77,6 +81,7 @@ export default function SettingsScreen() {
     loading: purchasesLoading,
     storeConnected,
     removeAdsProduct,
+    cachedRemoveAdsPrice,
     purchaseBusy,
     restoreBusy: restoringPurchases,
     statusMessage: purchaseStatusMessage,
@@ -168,10 +173,11 @@ export default function SettingsScreen() {
       ? t('settings.storeLoading')
       : removeAdsProduct
         ? t('settings.removeAdsPrice', { price: removeAdsProduct.displayPrice })
+        : cachedRemoveAdsPrice
+          ? t('settings.removeAdsPrice', { price: cachedRemoveAdsPrice })
         : storeConnected
           ? t('settings.purchaseUnavailable')
           : t('settings.storeUnavailable')
-
   return (
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
@@ -538,12 +544,14 @@ export default function SettingsScreen() {
               <Text style={styles.rowLabel}>{t('settings.removeAds')}</Text>
               <Text style={styles.rowDescription}>{t('settings.removeAdsDetails')}</Text>
             </View>
-            <View>
-              <Text style={styles.purchasePrice}>{removeAdsSummary}</Text>
-              {!adFree && removeAdsProduct && (
-                <Text style={styles.taxNote}>{t('settings.priceIncludesTax')}</Text>
-              )}
-            </View>
+            {!adFree ? (
+              <View style={styles.purchaseMeta}>
+                <Text style={styles.purchasePrice}>{removeAdsSummary}</Text>
+                {(removeAdsProduct || cachedRemoveAdsPrice) && (
+                  <Text style={styles.taxNote}>{t('settings.priceIncludesTax')}</Text>
+                )}
+              </View>
+            ) : null}
           </View>
           <Divider />
           <View style={styles.purchaseActionRow}>
@@ -611,25 +619,26 @@ export default function SettingsScreen() {
               if (await StoreReview.hasAction()) {
                 await StoreReview.requestReview()
               } else {
-                await Linking.openURL(
-                  'https://play.google.com/store/apps/details?id=com.differapps.intervaltimer'
-                )
+                await Linking.openURL(Platform.OS === 'ios' ? APP_STORE_URL : PLAY_STORE_URL)
               }
             }}
           />
           <Divider />
           <LinkRow
+            label={t('settings.support')}
+            onPress={() => Linking.openURL(SUPPORT_URL)}
+          />
+          <Divider />
+          <LinkRow
             label={t('settings.sendFeedback')}
             onPress={() => Linking.openURL(
-              'mailto:support@differapps.com?subject=Interval%20Timer%20Feedback'
+              'mailto:support@differapps.com?subject=Flash%20Interval%20Timer%20Workout%20Feedback'
             )}
           />
           <Divider />
           <LinkRow
             label={t('settings.privacyPolicy')}
-            onPress={() => Linking.openURL(
-              'https://colindiffer.github.io/privacy_policy_interval_timer.html'
-            )}
+            onPress={() => Linking.openURL(PRIVACY_POLICY_URL)}
           />
           <Divider />
           <InfoRow label={t('settings.version')} value={APP_VERSION} />
@@ -1382,19 +1391,26 @@ function createStyles(C: ReturnType<typeof useColors>) {
       gap: Spacing.md,
       paddingVertical: Spacing.md,
     },
+    purchaseMeta: {
+      flexShrink: 0,
+      alignItems: 'flex-end',
+      maxWidth: '45%',
+      minWidth: 120,
+    },
     purchasePrice: {
       fontSize: FontSize.md,
       fontWeight: FontWeight.bold,
       color: C.accent,
       textAlign: 'right',
-      maxWidth: '42%',
+      lineHeight: 24,
     },
     taxNote: {
       fontSize: FontSize.xs,
       color: C.textTertiary,
       textAlign: 'right',
       marginTop: 4,
-      maxWidth: '42%',
+      maxWidth: 140,
+      lineHeight: 16,
     },
     purchaseActionRow: {
       flexDirection: 'row',

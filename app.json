@@ -48,6 +48,7 @@
     "plugins": [
       "@react-native-firebase/app",
       "./plugins/withLiveActivities.js",
+      "./plugins/withFirebasePodfile.js",
       [
         "@react-native-google-signin/google-signin",
         {

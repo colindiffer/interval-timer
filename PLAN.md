@@ -10,12 +10,12 @@ The app should answer three things at a glance:
 - what happens next
 
 ## Locked decisions
-- Phone only
+- Support iPhone and iPad on iOS, plus Android phones and tablets where the UI holds up
 - Local-first storage today
 - Keep the app simple
 - Limit presets to 20
-- Ignore monetisation until the product is solid
-- Keep placeholder ad surfaces only
+- Keep monetisation to a single one-time remove-ads purchase
+- Keep ad surfaces simple and outside the active workout flow
 - Never use video ads
 - Firebase can be added underneath the app, but should not complicate the core timer UX
 
@@ -79,33 +79,35 @@ The app should answer three things at a glance:
 ### Storage and persistence
 - AsyncStorage remains the active source of truth
 - Workouts, history, favourites, settings, and last workout all persist locally
-- No cloud sync path is active yet
+- Optional manual cloud sync is active through signed-in upload and restore actions
 
 ## Current backlog
 
 ### High priority
-- Decide whether Firebase is for auth only, sync only, or both
-- Decide the source-of-truth migration plan before wiring Firestore into existing local flows
-- Build the first real Firebase-backed flow or remove unused backend surface until needed
+- Decide whether Firebase should stay limited to manual sync or expand further
+- Decide the long-term source-of-truth plan before deepening Firestore integration
+- Validate the existing sign-in and manual sync flow for release quality
 - Move the local `react-native-background-actions` notification patch into a durable patching strategy
 - Add explicit dev-build notes to the project flow once Firebase runtime usage begins
 - Review all 20 presets and tighten the timings where needed
 - Improve settings polish so old controls remain obvious
+- Replace placeholder or test ad inventory with production-ready configuration
+- Keep support and store metadata in step with the app release
 
 ### Medium priority
 - Define analytics event naming before instrumenting screens
-- Add sign-in / account model only if cross-device sync is truly needed
+- Improve account and sync UX now that sign-in is live
 - Let users preview a full phase colour theme, not just per-phase colour dots
 - Improve history grouping and detail
 - Add a better last-workout shortcut on create or library
-- Tune the active timer layout further for light mode
+- Tune the active timer layout further for light mode and larger iPad layouts
 - Add a clearer active-state notification style and metadata polish
 
 ### Later
 - iOS background execution
-- Cloud sync between devices
+- Automatic cloud sync between devices
 - Watch support
-- Real monetisation
+- Additional monetisation beyond remove-ads, if ever needed
 
 ## Working rules
 - Active workout screen must stay distraction-free

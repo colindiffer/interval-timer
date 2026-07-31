@@ -2,6 +2,9 @@
 <Workspace
    version = "1.0">
    <FileRef
+      location = "group:FlashIntervalTimerWorkout.storekit">
+   </FileRef>
+   <FileRef
       location = "group:FlashIntervalTimerWorkout.xcodeproj">
    </FileRef>
    <FileRef

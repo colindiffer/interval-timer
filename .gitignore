@@ -40,6 +40,5 @@ key.properties
 # typescript
 *.tsbuildinfo
 
-# generated native folders
-/ios
-/android
+# Build outputs
+build/

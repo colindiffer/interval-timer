@@ -22,6 +22,7 @@ import {
 } from '../lib/purchases'
 
 const ENTITLEMENTS_KEY = 'purchase_entitlements_v1'
+const LAST_REMOVE_ADS_PRICE_KEY = 'last_remove_ads_price_v1'
 
 type StatusTone = 'neutral' | 'success' | 'error'
 
@@ -30,6 +31,7 @@ interface PurchaseContextValue {
   loading: boolean
   storeConnected: boolean
   removeAdsProduct: Product | null
+  cachedRemoveAdsPrice: string
   purchaseBusy: boolean
   restoreBusy: boolean
   statusMessage: string
@@ -49,6 +51,8 @@ function isOneTimeProduct(product: { type?: string } | null | undefined): produc
 }
 
 function getPurchaseMessage(error: { code?: ErrorCode | string; message?: string }): { text: string; tone: StatusTone } {
+  const message = error.message?.toLowerCase() ?? ''
+
   switch (error.code) {
     case ErrorCode.UserCancelled:
       return { text: '', tone: 'neutral' }
@@ -67,10 +71,10 @@ function getPurchaseMessage(error: { code?: ErrorCode | string; message?: string
     case ErrorCode.Pending:
       return { text: t('settings.purchasePending'), tone: 'neutral' }
     default:
-      return {
-        text: error.message ? `${t('settings.purchaseFailedGeneric')} ${error.message}` : t('settings.purchaseFailedGeneric'),
-        tone: 'error',
+      if (message.includes('billing is not prepared')) {
+        return { text: t('settings.storeUnavailable'), tone: 'error' }
       }
+      return { text: t('settings.purchaseFailedGeneric'), tone: 'error' }
   }
 }
 
@@ -84,6 +88,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
   const [purchaseBusy, setPurchaseBusy] = useState(false)
   const [restoreBusy, setRestoreBusy] = useState(false)
   const [removeAdsProduct, setRemoveAdsProduct] = useState<Product | null>(null)
+  const [cachedRemoveAdsPrice, setCachedRemoveAdsPrice] = useState('')
   const [statusMessage, setStatusMessage] = useState('')
   const [statusTone, setStatusTone] = useState<StatusTone>('neutral')
 
@@ -142,6 +147,12 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     await AsyncStorage.setItem(ENTITLEMENTS_KEY, JSON.stringify(next))
   }, [])
 
+  const saveCachedPrice = useCallback(async (price: string) => {
+    if (!price) return
+    setCachedRemoveAdsPrice(price)
+    await AsyncStorage.setItem(LAST_REMOVE_ADS_PRICE_KEY, price)
+  }, [])
+
   const refreshEntitlements = useCallback(async () => {
     if (forceAdFreeForIosScreenshots || Platform.OS === 'web' || !connected) return
 
@@ -158,8 +169,14 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       setRemoveAdsProduct(product)
       setAdFree(owned)
       await saveEntitlements({ adFree: owned })
+      if (product?.displayPrice) {
+        await saveCachedPrice(product.displayPrice)
+      }
 
-      if (statusTone !== 'success') {
+      if (!product && !owned && statusTone !== 'success') {
+        setStatusMessage('')
+        setStatusTone('neutral')
+      } else if (statusTone !== 'success') {
         setStatusMessage('')
         setStatusTone('neutral')
       }
@@ -173,7 +190,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setSyncingStore(false)
     }
-  }, [connected, forceAdFreeForIosScreenshots, saveEntitlements, statusTone])
+  }, [connected, forceAdFreeForIosScreenshots, saveCachedPrice, saveEntitlements, statusTone])
 
   useEffect(() => {
     if (forceAdFreeForIosScreenshots) {
@@ -183,10 +200,16 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     }
 
     AsyncStorage.getItem(ENTITLEMENTS_KEY)
-      .then(raw => {
-        if (!raw) return
-        const parsed = JSON.parse(raw) as StoredEntitlements
-        setAdFree(Boolean(parsed.adFree))
+      .then(async raw => {
+        if (raw) {
+          const parsed = JSON.parse(raw) as StoredEntitlements
+          setAdFree(Boolean(parsed.adFree))
+        }
+
+        const storedPrice = await AsyncStorage.getItem(LAST_REMOVE_ADS_PRICE_KEY)
+        if (storedPrice) {
+          setCachedRemoveAdsPrice(storedPrice)
+        }
       })
       .finally(() => setHydrated(true))
   }, [forceAdFreeForIosScreenshots])
@@ -275,6 +298,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     loading: !hydrated || syncingStore,
     storeConnected: connected,
     removeAdsProduct,
+    cachedRemoveAdsPrice,
     purchaseBusy,
     restoreBusy,
     statusMessage,
@@ -287,6 +311,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     syncingStore,
     connected,
     removeAdsProduct,
+    cachedRemoveAdsPrice,
     purchaseBusy,
     restoreBusy,
     statusMessage,
