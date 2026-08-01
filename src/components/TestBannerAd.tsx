@@ -26,7 +26,6 @@ export default function TestBannerAd({ variant }: { variant: Variant }) {
       <BannerAd
         unitId={TestIds.BANNER}
         size={BannerAdSize.BANNER}
-        requestOptions={{ requestNonPersonalizedAdsOnly: true }}
         onAdFailedToLoad={() => setFailed(true)}
       />
     </View>

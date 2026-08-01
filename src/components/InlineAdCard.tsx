@@ -3,7 +3,7 @@ import { usePurchases } from '../context/PurchaseContext'
 import TestBannerAd from './TestBannerAd'
 
 export default function InlineAdCard() {
-  const { adFree, loading } = usePurchases()
-  if (adFree || loading) return null
+  const { adFree, loading, canRequestAds } = usePurchases()
+  if (adFree || loading || !canRequestAds) return null
   return <TestBannerAd variant="inline" />
 }

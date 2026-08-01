@@ -79,6 +79,7 @@ export default function SettingsScreen() {
   const {
     adFree,
     loading: purchasesLoading,
+    privacyChoicesAvailable,
     storeConnected,
     removeAdsProduct,
     cachedRemoveAdsPrice,
@@ -87,6 +88,7 @@ export default function SettingsScreen() {
     statusMessage: purchaseStatusMessage,
     statusTone: purchaseStatusTone,
     buyRemoveAds,
+    openPrivacyChoices,
     restorePurchases,
   } = usePurchases()
   const [signingIn, setSigningIn]   = useState(false)
@@ -640,6 +642,21 @@ export default function SettingsScreen() {
           <LinkRow
             label={t('settings.privacyPolicy')}
             onPress={() => Linking.openURL(PRIVACY_POLICY_URL)}
+          />
+          <Divider />
+          <LinkRow
+            label={t('settings.privacyChoices')}
+            note={privacyChoicesAvailable ? t('settings.review') : undefined}
+            onPress={() => {
+              void openPrivacyChoices().then(shown => {
+                if (!shown) {
+                  Alert.alert(
+                    t('settings.privacyChoices'),
+                    t('settings.privacyChoicesUnavailable'),
+                  )
+                }
+              })
+            }}
           />
           <Divider />
           <InfoRow label={t('settings.version')} value={APP_VERSION} />

@@ -13,6 +13,7 @@ import {
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { Platform } from 'react-native'
 import { t } from '../i18n'
+import { gatherAdsConsent, showAdsPrivacyOptions } from '../lib/adsConsent'
 import { initializeMobileAds } from '../lib/ads'
 import {
   hasRemoveAdsEntitlement,
@@ -29,6 +30,8 @@ type StatusTone = 'neutral' | 'success' | 'error'
 interface PurchaseContextValue {
   adFree: boolean
   loading: boolean
+  canRequestAds: boolean
+  privacyChoicesAvailable: boolean
   storeConnected: boolean
   removeAdsProduct: Product | null
   cachedRemoveAdsPrice: string
@@ -38,6 +41,7 @@ interface PurchaseContextValue {
   statusTone: StatusTone
   buyRemoveAds: () => Promise<void>
   restorePurchases: () => Promise<void>
+  openPrivacyChoices: () => Promise<boolean>
 }
 
 interface StoredEntitlements {
@@ -91,6 +95,8 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
   const [cachedRemoveAdsPrice, setCachedRemoveAdsPrice] = useState('')
   const [statusMessage, setStatusMessage] = useState('')
   const [statusTone, setStatusTone] = useState<StatusTone>('neutral')
+  const [canRequestAds, setCanRequestAds] = useState(Platform.OS !== 'web')
+  const [privacyChoicesAvailable, setPrivacyChoicesAvailable] = useState(false)
 
   const { connected } = useIAP({
     onPurchaseSuccess: async (purchase: Purchase) => {
@@ -216,7 +222,31 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!hydrated || Platform.OS === 'web' || adFree) return
-    initializeMobileAds().catch(() => undefined)
+
+    let cancelled = false
+
+    const prepareAds = async () => {
+      const consent = await gatherAdsConsent()
+      if (cancelled) return
+
+      setCanRequestAds(consent.canRequestAds)
+      setPrivacyChoicesAvailable(consent.privacyOptionsRequired)
+
+      if (consent.canRequestAds) {
+        await initializeMobileAds().catch(() => undefined)
+      }
+    }
+
+    prepareAds().catch(() => {
+      if (!cancelled) {
+        setCanRequestAds(false)
+        setPrivacyChoicesAvailable(false)
+      }
+    })
+
+    return () => {
+      cancelled = true
+    }
   }, [hydrated, adFree])
 
   useEffect(() => {
@@ -293,9 +323,27 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     }
   }, [forceAdFreeForIosScreenshots, saveEntitlements])
 
+  const openPrivacyChoices = useCallback(async () => {
+    const shown = await showAdsPrivacyOptions().catch(() => false)
+    if (shown) {
+      const consent = await gatherAdsConsent().catch(() => ({
+        canRequestAds: false,
+        privacyOptionsRequired: false,
+      }))
+      setCanRequestAds(consent.canRequestAds)
+      setPrivacyChoicesAvailable(consent.privacyOptionsRequired)
+      if (consent.canRequestAds) {
+        await initializeMobileAds().catch(() => undefined)
+      }
+    }
+    return shown
+  }, [])
+
   const value = useMemo<PurchaseContextValue>(() => ({
     adFree,
     loading: !hydrated || syncingStore,
+    canRequestAds,
+    privacyChoicesAvailable,
     storeConnected: connected,
     removeAdsProduct,
     cachedRemoveAdsPrice,
@@ -305,10 +353,13 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     statusTone,
     buyRemoveAds,
     restorePurchases,
+    openPrivacyChoices,
   }), [
     adFree,
     hydrated,
     syncingStore,
+    canRequestAds,
+    privacyChoicesAvailable,
     connected,
     removeAdsProduct,
     cachedRemoveAdsPrice,
@@ -318,6 +369,7 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     statusTone,
     buyRemoveAds,
     restorePurchases,
+    openPrivacyChoices,
   ])
 
   return (
