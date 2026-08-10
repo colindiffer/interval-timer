@@ -28,6 +28,7 @@ import Logo from '../components/Logo'
 import { GoogleIcon } from '../components/AuthIcons'
 import { pushToCloud, pullFromCloud } from '../data/syncService'
 import { t, useI18n } from '../i18n'
+import { settingsAnalyticsValue, trackEvent } from '../lib/analytics'
 
 const APP_VERSION = '1.0.7'
 const APP_STORE_URL = 'https://apps.apple.com/app/id6761573911'
@@ -70,6 +71,7 @@ export default function SettingsScreen() {
     createAccountEmail,
     resetPassword,
     signOut,
+    deleteAccount,
     appleAvailable,
     getGoogleErrorMessage,
     isGoogleCancel,
@@ -92,6 +94,7 @@ export default function SettingsScreen() {
     restorePurchases,
   } = usePurchases()
   const [signingIn, setSigningIn]   = useState(false)
+  const [deletingAccount, setDeletingAccount] = useState(false)
   const [authMode, setAuthMode]     = useState<'login' | 'register'>('login')
   const [email, setEmail]           = useState('')
   const [password, setPassword]     = useState('')
@@ -106,11 +109,14 @@ export default function SettingsScreen() {
   const handleSync = useCallback(async () => {
     if (!user || syncState === 'busy') return
     setSyncState('busy')
+    await trackEvent('cloud_sync', { action: 'push_started' })
     try {
       await pushToCloud(user.uid)
       setSyncState('done')
+      await trackEvent('cloud_sync', { action: 'push_success' })
     } catch {
       setSyncState('error')
+      await trackEvent('cloud_sync', { action: 'push_error' })
     } finally {
       if (syncTimer.current) clearTimeout(syncTimer.current)
       syncTimer.current = setTimeout(() => setSyncState('idle'), 3000)
@@ -129,11 +135,14 @@ export default function SettingsScreen() {
           style: 'destructive',
           onPress: async () => {
             setRestoreState('busy')
+            await trackEvent('cloud_sync', { action: 'pull_started' })
             try {
               await pullFromCloud(user.uid)
               setRestoreState('done')
+              await trackEvent('cloud_sync', { action: 'pull_success' })
             } catch {
               setRestoreState('error')
+              await trackEvent('cloud_sync', { action: 'pull_error' })
             } finally {
               if (restoreTimer.current) clearTimeout(restoreTimer.current)
               restoreTimer.current = setTimeout(() => setRestoreState('idle'), 3000)
@@ -155,6 +164,14 @@ export default function SettingsScreen() {
       setDarkMode(partial.darkMode)
     }
     await saveSettings(partial)
+    await Promise.all(
+      Object.entries(partial).map(([key, value]) => (
+        trackEvent('settings_updated', {
+          setting: key,
+          value: value === undefined ? '' : settingsAnalyticsValue(value as string | number | boolean),
+        })
+      ))
+    )
   }
 
   const audioMode = settings.voiceCues
@@ -270,6 +287,62 @@ export default function SettingsScreen() {
                 )}
               </TouchableOpacity>
             </View>
+
+            <View style={styles.accountDivider} />
+
+            <TouchableOpacity
+              style={[styles.deleteAccountRow, deletingAccount && styles.deleteAccountRowDisabled]}
+              activeOpacity={0.7}
+              disabled={deletingAccount}
+              onPress={() => {
+                Alert.alert(
+                  t('settings.deleteAccountTitle'),
+                  t('settings.deleteAccountBody'),
+                  [
+                    { text: t('common.cancel'), style: 'cancel' },
+                    {
+                      text: t('settings.deleteAccountAction'),
+                      style: 'destructive',
+                      onPress: async () => {
+                        setDeletingAccount(true)
+                        try {
+                          await deleteAccount()
+                          await trackEvent('auth_delete_confirmed')
+                          Alert.alert(
+                            t('settings.accountDeletedTitle'),
+                            t('settings.accountDeletedBody'),
+                          )
+                        } catch (error: any) {
+                          const code = String(error?.code ?? '')
+                          const message = String(error?.message ?? '')
+                          const needsRecentLogin = code === 'auth/requires-recent-login'
+                            || message.toLowerCase().includes('recent login')
+
+                          Alert.alert(
+                            t('settings.deleteAccountFailedTitle'),
+                            needsRecentLogin
+                              ? t('settings.deleteAccountFailedRecentLogin')
+                              : t('settings.deleteAccountFailedGeneric'),
+                          )
+                        } finally {
+                          setDeletingAccount(false)
+                        }
+                      },
+                    },
+                  ],
+                )
+              }}
+            >
+              <View style={styles.rowText}>
+                <Text style={styles.deleteAccountLabel}>{t('settings.deleteAccount')}</Text>
+                <Text style={styles.rowDescription}>{t('settings.deleteAccountDescription')}</Text>
+              </View>
+              {deletingAccount ? (
+                <ActivityIndicator color={C.danger} />
+              ) : (
+                <Text style={styles.deleteAccountAction}>{t('settings.deleteAccountAction')}</Text>
+              )}
+            </TouchableOpacity>
           </View>
         ) : (
           <View style={styles.signInBlock}>
@@ -465,11 +538,15 @@ export default function SettingsScreen() {
         <View style={styles.panel}>
           <LanguageSelector
             selected={localeSetting}
-            onSelect={value => {
-              setSettings(current => ({ ...current, locale: value }))
-              setLocale(value)
-            }}
-          />
+              onSelect={value => {
+                setSettings(current => ({ ...current, locale: value }))
+                setLocale(value)
+                void trackEvent('settings_updated', {
+                  setting: 'locale',
+                  value: settingsAnalyticsValue(value),
+                })
+              }}
+            />
           <Divider />
           <InfoRow
             label={t('settings.currentLanguage')}
@@ -619,6 +696,7 @@ export default function SettingsScreen() {
           <LinkRow
             label={t('settings.rateApp')}
             onPress={async () => {
+              await trackEvent('misc_link_opened', { target: 'rate_app' })
               if (await StoreReview.hasAction()) {
                 await StoreReview.requestReview()
               } else {
@@ -629,19 +707,28 @@ export default function SettingsScreen() {
           <Divider />
           <LinkRow
             label={t('settings.support')}
-            onPress={() => Linking.openURL(SUPPORT_URL)}
+            onPress={() => {
+              void trackEvent('misc_link_opened', { target: 'support' })
+              Linking.openURL(SUPPORT_URL)
+            }}
           />
           <Divider />
           <LinkRow
             label={t('settings.sendFeedback')}
-            onPress={() => Linking.openURL(
-              'mailto:support@differapps.com?subject=Flash%20Interval%20Timer%20Workout%20Feedback'
-            )}
+            onPress={() => {
+              void trackEvent('misc_link_opened', { target: 'feedback_email' })
+              Linking.openURL(
+                'mailto:support@differapps.com?subject=Flash%20Interval%20Timer%20Workout%20Feedback'
+              )
+            }}
           />
           <Divider />
           <LinkRow
             label={t('settings.privacyPolicy')}
-            onPress={() => Linking.openURL(PRIVACY_POLICY_URL)}
+            onPress={() => {
+              void trackEvent('misc_link_opened', { target: 'privacy_policy' })
+              Linking.openURL(PRIVACY_POLICY_URL)
+            }}
           />
           <Divider />
           <LinkRow
@@ -1255,6 +1342,27 @@ function createStyles(C: ReturnType<typeof useColors>) {
       fontSize:   FontSize.sm,
       fontWeight: FontWeight.medium,
       color:      C.textSecondary,
+    },
+    deleteAccountRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: Spacing.md,
+      paddingVertical: Spacing.md,
+      paddingHorizontal: Spacing.md,
+    },
+    deleteAccountRowDisabled: {
+      opacity: 0.6,
+    },
+    deleteAccountLabel: {
+      fontSize: FontSize.md,
+      fontWeight: FontWeight.semibold,
+      color: C.danger,
+    },
+    deleteAccountAction: {
+      fontSize: FontSize.sm,
+      fontWeight: FontWeight.semibold,
+      color: C.danger,
     },
     signInBlock: {
       backgroundColor:   C.bgCard,

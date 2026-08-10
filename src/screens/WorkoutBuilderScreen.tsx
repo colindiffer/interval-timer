@@ -14,6 +14,7 @@ import { Spacing, Radius, FontSize, FontWeight, useColors, PHASE_COLOR_OPTIONS }
 import { cuePlayer } from '../audio/cuePlayer'
 import { useAuth } from '../context/AuthContext'
 import { t, useI18n } from '../i18n'
+import { trackEvent, workoutAnalyticsParams } from '../lib/analytics'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'WorkoutBuilder'>
 
@@ -298,6 +299,11 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
 
     await saveWorkout(workout)
     if (user) saveWorkoutToCloud(user.uid, workout).catch(console.error)
+    await trackEvent(andStart ? 'workout_saved_start' : 'workout_saved', {
+      ...workoutAnalyticsParams(workout),
+      mode: isEditingExisting ? 'edit' : 'create',
+      source: andStart ? 'builder_start' : 'builder_save',
+    })
 
     if (andStart) {
       navigation.replace('ActiveWorkout', { workoutId: workout.id })

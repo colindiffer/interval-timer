@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { StyleSheet } from 'react-native'
-import { NavigationContainer } from '@react-navigation/native'
+import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
 import Svg, { Path, Circle } from 'react-native-svg'
@@ -16,9 +16,11 @@ import ActiveWorkoutScreen  from '../screens/ActiveWorkoutScreen'
 import WorkoutBuilderScreen from '../screens/WorkoutBuilderScreen'
 import StartupScreen from '../components/StartupScreen'
 import { t, useI18n } from '../i18n'
+import { trackScreen } from '../lib/analytics'
 
 const Stack = createNativeStackNavigator<RootStackParamList>()
 const Tab   = createBottomTabNavigator<TabParamList>()
+const navigationRef = createNavigationContainerRef<RootStackParamList>()
 
 function IconLibrary({ color }: { color: string }) {
   return (
@@ -115,6 +117,7 @@ export default function AppNavigator() {
   const { theme } = useTheme()
   const { loading } = useAuth()
   const [introDone, setIntroDone] = useState(false)
+  const currentRouteNameRef = useRef<string | undefined>(undefined)
   useI18n()
 
   useEffect(() => {
@@ -126,6 +129,20 @@ export default function AppNavigator() {
 
   return (
     <NavigationContainer
+      ref={navigationRef}
+      onReady={() => {
+        const routeName = navigationRef.getCurrentRoute()?.name
+        currentRouteNameRef.current = routeName
+        if (routeName) {
+          void trackScreen(routeName)
+        }
+      }}
+      onStateChange={() => {
+        const routeName = navigationRef.getCurrentRoute()?.name
+        if (!routeName || currentRouteNameRef.current === routeName) return
+        currentRouteNameRef.current = routeName
+        void trackScreen(routeName)
+      }}
       theme={{
         dark: theme === 'dark',
         colors: {

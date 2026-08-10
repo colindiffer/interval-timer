@@ -15,6 +15,7 @@ import WorkoutCard from '../components/WorkoutCard'
 import InlineAdCard from '../components/InlineAdCard'
 import { Spacing, FontSize, FontWeight, useColors } from '../theme'
 import { formatRelativeDate, t, useI18n } from '../i18n'
+import { trackEvent, workoutAnalyticsParams } from '../lib/analytics'
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<TabParamList, 'Create'>,
@@ -50,7 +51,14 @@ export default function CreateScreen({ navigation }: Props) {
   useFocusEffect(useCallback(() => { loadData() }, [loadData]))
 
   const handleFavourite = async (id: string) => {
+    const workout = presets.find(item => item.id === id)
     await toggleFavourite(id)
+    if (workout) {
+      await trackEvent('workout_favourite', {
+        ...workoutAnalyticsParams(workout),
+        source: 'create',
+      })
+    }
     await loadData()
   }
 
@@ -63,7 +71,10 @@ export default function CreateScreen({ navigation }: Props) {
 
         <TouchableOpacity
           style={styles.createCard}
-          onPress={() => navigation.navigate('WorkoutBuilder', {})}
+          onPress={() => {
+            void trackEvent('workout_builder_opened', { source: 'create' })
+            navigation.navigate('WorkoutBuilder', {})
+          }}
           activeOpacity={0.7}
         >
           <View style={styles.createIcon}>
@@ -85,7 +96,13 @@ export default function CreateScreen({ navigation }: Props) {
                 isFavourite={favouriteIds.includes(workout.id)}
                 lastRunLabel={lastRunLabels[workout.id]}
                 iconVariant='plus'
-                onPress={() => navigation.navigate('WorkoutBuilder', { duplicateFromId: workout.id })}
+                onPress={() => {
+                  void trackEvent('preset_selected', {
+                    ...workoutAnalyticsParams(workout),
+                    source: 'create',
+                  })
+                  navigation.navigate('WorkoutBuilder', { duplicateFromId: workout.id })
+                }}
                 onFavouritePress={() => handleFavourite(workout.id)}
               />
               {(index + 1) % 3 === 0 ? <InlineAdCard /> : null}

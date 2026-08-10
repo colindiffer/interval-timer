@@ -13,9 +13,11 @@ import {
   createAccountWithEmail,
   sendPasswordReset,
   signOut as authSignOut,
+  deleteCurrentUser,
   isAppleAuthAvailable,
 } from '../auth/authService'
-import { syncOnSignIn } from '../data/syncService'
+import { clearLocalAccountData, deleteAccountData, syncOnSignIn } from '../data/syncService'
+import { setAnalyticsUser, trackEvent } from '../lib/analytics'
 
 const GUEST_KEY = '@auth_guest'
 
@@ -33,6 +35,7 @@ interface AuthContextValue {
   resetPassword:       (email: string) => Promise<void>
   continueAsGuest:     () => Promise<void>
   signOut:             () => Promise<void>
+  deleteAccount:       () => Promise<void>
   getGoogleErrorMessage: (error: unknown) => string
   isGoogleCancel: (error: unknown) => boolean
   getAppleErrorMessage: (error: unknown) => string
@@ -61,6 +64,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const unsubscribe = auth().onAuthStateChanged(u => {
       setUser(u)
       setLoading(false)
+      void setAnalyticsUser(u)
     })
 
     return unsubscribe
@@ -72,6 +76,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsGuest(false)
     const uid = auth().currentUser?.uid
     if (uid) syncOnSignIn(uid).catch(console.error)
+    await trackEvent('auth_sign_in', { method: 'google' })
   }, [])
 
   const signInApple = useCallback(async () => {
@@ -80,6 +85,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsGuest(false)
     const uid = auth().currentUser?.uid
     if (uid) syncOnSignIn(uid).catch(console.error)
+    await trackEvent('auth_sign_in', { method: 'apple' })
   }, [])
 
   const signInEmail = useCallback(async (email: string, password: string) => {
@@ -88,6 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsGuest(false)
     const uid = auth().currentUser?.uid
     if (uid) syncOnSignIn(uid).catch(console.error)
+    await trackEvent('auth_sign_in', { method: 'email' })
   }, [])
 
   const createAccountEmail = useCallback(async (email: string, password: string) => {
@@ -96,28 +103,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsGuest(false)
     const uid = auth().currentUser?.uid
     if (uid) syncOnSignIn(uid).catch(console.error)
+    await trackEvent('auth_sign_up', { method: 'email' })
   }, [])
 
   const resetPassword = useCallback(async (email: string) => {
     await sendPasswordReset(email)
+    await trackEvent('auth_password_reset', { method: 'email' })
   }, [])
 
   const continueAsGuest = useCallback(async () => {
     await AsyncStorage.setItem(GUEST_KEY, 'true')
     setIsGuest(true)
+    await trackEvent('auth_guest_continue')
   }, [])
 
   const signOut = useCallback(async () => {
     await authSignOut()
     await AsyncStorage.removeItem(GUEST_KEY)
     setIsGuest(false)
+    await trackEvent('auth_sign_out')
+  }, [])
+
+  const deleteAccount = useCallback(async () => {
+    const uid = auth().currentUser?.uid
+    if (!uid) throw new Error('No signed-in user found.')
+
+    await deleteAccountData(uid)
+    await deleteCurrentUser()
+    await clearLocalAccountData()
+    await AsyncStorage.removeItem(GUEST_KEY)
+    setIsGuest(false)
+    await trackEvent('auth_delete_account')
   }, [])
 
   return (
     <AuthContext.Provider value={{
       user, isGuest, loading, appleAvailable,
       signInGoogle, signInApple, signInEmail, createAccountEmail, resetPassword,
-      continueAsGuest, signOut,
+      continueAsGuest, signOut, deleteAccount,
       getGoogleErrorMessage: getGoogleSignInErrorMessage,
       isGoogleCancel: isGoogleSignInCancelled,
       getAppleErrorMessage: getAppleSignInErrorMessage,

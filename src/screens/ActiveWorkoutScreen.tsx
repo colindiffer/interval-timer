@@ -27,6 +27,7 @@ import {
   getLiveActivitySupportStatus, isLiveActivitySupported, startLiveActivity, updateLiveActivity, endLiveActivity,
 } from '../../modules/live-activity'
 import { t, useI18n } from '../i18n'
+import { trackEvent, workoutAnalyticsParams } from '../lib/analytics'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ActiveWorkout'>
 
@@ -411,6 +412,12 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
       if (!hasStartedRef.current && state.status === 'running') {
         hasStartedRef.current = true
         startTimeRef.current = Date.now()
+        if (workoutRef.current) {
+          void trackEvent('workout_started', {
+            ...workoutAnalyticsParams(workoutRef.current),
+            source: 'active',
+          })
+        }
 
         // Start Live Activity on first run tick
         if (isLiveActivitySupported() && !liveActivityIdRef.current && workoutRef.current) {
@@ -498,6 +505,13 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
     const unsubComplete = timerEngine.onComplete(() => {
       const currentSettings = settingsRef.current
       const w = workoutRef.current
+      const state = timerEngine.getState()
+      void trackEvent('workout_completed', {
+        workout_id: workoutId,
+        workout_name: state.workoutName,
+        elapsed_seconds: Math.round(state.elapsedTotal),
+        total_reps: state.totalReps,
+      })
       const effectiveVoice = w?.voiceCues !== undefined ? w.voiceCues : currentSettings.voiceCues
       if (effectiveVoice) {
         cuePlayer.speak('complete')
@@ -572,8 +586,22 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
       if (!bgState) return
 
       if (bgState.status === 'running') {
+        await trackEvent('workout_paused', {
+          workout_id: workoutId,
+          workout_name: bgState.workoutName,
+          phase: bgState.currentPhase,
+          rep: bgState.currentRep,
+          seconds_left: bgState.countdown,
+        })
         await pauseBackgroundTimer()
       } else if (bgState.status === 'paused') {
+        await trackEvent('workout_resumed', {
+          workout_id: workoutId,
+          workout_name: bgState.workoutName,
+          phase: bgState.currentPhase,
+          rep: bgState.currentRep,
+          seconds_left: bgState.countdown,
+        })
         await resumeBackgroundTimer()
       }
       return
@@ -581,6 +609,13 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
 
     const state = timerEngine.getState()
     if (state.status === 'running') {
+      await trackEvent('workout_paused', {
+        workout_id: workoutId,
+        workout_name: state.workoutName,
+        phase: state.currentPhase,
+        rep: state.currentRep,
+        seconds_left: state.countdown,
+      })
       timerEngine.pause()
       // Update Live Activity to show paused state
       if (liveActivityIdRef.current) {
@@ -601,6 +636,14 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
     }
 
     if (state.status === 'idle' || state.status === 'paused') {
+      await trackEvent(state.status === 'paused' ? 'workout_resumed' : 'workout_started', {
+        workout_id: workoutId,
+        workout_name: state.workoutName,
+        phase: state.currentPhase,
+        rep: state.currentRep,
+        seconds_left: state.countdown,
+        source: state.status === 'paused' ? 'active' : 'circle_or_button',
+      })
       timerEngine.start()
       // Update Live Activity back to running
       if (liveActivityIdRef.current) {
@@ -621,6 +664,14 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
   }, [isBackgroundControlled])
 
   const handleSkip = useCallback(async () => {
+    const state = timerEngine.getState()
+    await trackEvent('workout_skipped', {
+      workout_id: workoutId,
+      workout_name: state.workoutName,
+      phase: state.currentPhase,
+      rep: state.currentRep,
+      seconds_left: state.countdown,
+    })
     if (isBackgroundControlled) {
       await skipBackgroundStep()
       return
@@ -630,6 +681,13 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
   }, [isBackgroundControlled])
 
   const handleExit = useCallback(() => {
+    const state = timerEngine.getState()
+    void trackEvent('workout_exited', {
+      workout_id: workoutId,
+      workout_name: state.workoutName,
+      status: state.status,
+      elapsed_seconds: Math.round(state.elapsedTotal),
+    })
     allowCloseRef.current = true
     navigation.goBack()
   }, [navigation])
@@ -637,12 +695,23 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
   const handleToggleFavourite = useCallback(async () => {
     const updated = await toggleFavourite(workoutId)
     setIsFavourite(updated.includes(workoutId))
+    if (workoutRef.current) {
+      await trackEvent('workout_favourite', {
+        ...workoutAnalyticsParams(workoutRef.current),
+        source: 'active',
+        is_favourite: updated.includes(workoutId),
+      })
+    }
   }, [workoutId])
 
   const handleStartAgain = useCallback(async () => {
     const workouts = await getWorkouts()
     const workout = workouts.find(w => w.id === workoutId)
     if (!workout) return
+    await trackEvent('workout_restarted', {
+      ...workoutAnalyticsParams(workout),
+      source: 'complete_screen',
+    })
     hasStartedRef.current = false
     startTimeRef.current = 0
     timerEngine.load(workout)

@@ -21,6 +21,7 @@ import InlineAdCard from '../components/InlineAdCard'
 import { Spacing, FontSize, FontWeight, useColors } from '../theme'
 import { useAuth } from '../context/AuthContext'
 import { formatRelativeDate, t, useI18n } from '../i18n'
+import { trackEvent, workoutAnalyticsParams } from '../lib/analytics'
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<TabParamList, 'Library'>,
@@ -68,11 +69,26 @@ export default function LibraryScreen({ navigation }: Props) {
 
   useFocusEffect(useCallback(() => { loadData() }, [loadData]))
 
-  const startWorkout = (id: string) =>
+  const startWorkout = (id: string) => {
+    const workout = [...favouriteWorkouts, ...userWorkouts].find(item => item.id === id)
+    if (workout) {
+      void trackEvent('workout_selected', {
+        ...workoutAnalyticsParams(workout),
+        source: 'library',
+      })
+    }
     navigation.navigate('ActiveWorkout', { workoutId: id })
+  }
 
   const handleFavourite = async (id: string) => {
+    const workout = [...favouriteWorkouts, ...userWorkouts].find(item => item.id === id)
     await toggleFavourite(id)
+    if (workout) {
+      await trackEvent('workout_favourite', {
+        ...workoutAnalyticsParams(workout),
+        source: 'library',
+      })
+    }
     await loadData()
   }
 
@@ -87,6 +103,10 @@ export default function LibraryScreen({ navigation }: Props) {
         break
 
       case 'duplicate':
+        await trackEvent('workout_duplicated', {
+          ...workoutAnalyticsParams(workout),
+          source: 'library',
+        })
         navigation.navigate('WorkoutBuilder', {
           duplicateFromId: workout.id,
           duplicateName: `${workout.name} (${t('library.copySuffix')})`,
@@ -94,6 +114,10 @@ export default function LibraryScreen({ navigation }: Props) {
         break
 
       case 'edit':
+        await trackEvent('workout_edit_opened', {
+          ...workoutAnalyticsParams(workout),
+          source: 'library',
+        })
         navigation.navigate('WorkoutBuilder', { workoutId: workout.id })
         break
 
@@ -109,6 +133,10 @@ export default function LibraryScreen({ navigation }: Props) {
               onPress: async () => {
                 await deleteWorkout(workout.id)
                 if (user) deleteWorkoutFromCloud(user.uid, workout.id).catch(console.error)
+                await trackEvent('workout_deleted', {
+                  ...workoutAnalyticsParams(workout),
+                  source: 'library',
+                })
                 await loadData()
               },
             },
@@ -129,7 +157,10 @@ export default function LibraryScreen({ navigation }: Props) {
 
         <TouchableOpacity
           style={styles.createCard}
-          onPress={() => navigation.navigate('WorkoutBuilder', {})}
+          onPress={() => {
+            void trackEvent('workout_builder_opened', { source: 'library' })
+            navigation.navigate('WorkoutBuilder', {})
+          }}
           activeOpacity={0.7}
         >
           <View style={styles.createIcon}>

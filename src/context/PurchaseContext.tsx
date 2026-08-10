@@ -21,6 +21,7 @@ import {
   REMOVE_ADS_PRODUCT_ID,
   REMOVE_ADS_PRODUCT_IDS,
 } from '../lib/purchases'
+import { trackEvent } from '../lib/analytics'
 
 const ENTITLEMENTS_KEY = 'purchase_entitlements_v1'
 const LAST_REMOVE_ADS_PRICE_KEY = 'last_remove_ads_price_v1'
@@ -119,6 +120,10 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         setAdFree(owned)
         setStatusMessage(owned ? t('settings.purchaseSuccess') : t('settings.removeAdsOwned'))
         setStatusTone('success')
+        await trackEvent('purchase_remove_ads', {
+          result: owned ? 'success' : 'owned',
+          store: Platform.OS,
+        })
       } catch (error: any) {
         const purchaseError = getPurchaseMessage({
           code: error?.code,
@@ -126,6 +131,11 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
         })
         setStatusMessage(purchaseError.text)
         setStatusTone(purchaseError.tone)
+        await trackEvent('purchase_remove_ads', {
+          result: 'error',
+          store: Platform.OS,
+          code: error?.code ?? 'unknown',
+        })
       } finally {
         setPurchaseBusy(false)
       }
@@ -135,6 +145,11 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       setStatusMessage(purchaseError.text)
       setStatusTone(purchaseError.tone)
       setPurchaseBusy(false)
+      void trackEvent('purchase_remove_ads', {
+        result: 'error',
+        store: Platform.OS,
+        code: error.code ?? 'unknown',
+      })
 
       if (error.code === ErrorCode.AlreadyOwned) {
         void refreshEntitlements()
@@ -146,6 +161,10 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       setStatusTone(purchaseError.tone)
       setPurchaseBusy(false)
       setRestoreBusy(false)
+      void trackEvent('purchase_store_error', {
+        store: Platform.OS,
+        message: error.message,
+      })
     },
   })
 
@@ -270,6 +289,10 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     setPurchaseBusy(true)
     setStatusMessage('')
     setStatusTone('neutral')
+    await trackEvent('purchase_remove_ads', {
+      result: 'started',
+      store: Platform.OS,
+    })
 
     try {
       await requestPurchase({
@@ -287,6 +310,11 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       setStatusMessage(purchaseError.text)
       setStatusTone(purchaseError.tone)
       setPurchaseBusy(false)
+      await trackEvent('purchase_remove_ads', {
+        result: 'error',
+        store: Platform.OS,
+        code: error?.code ?? 'unknown',
+      })
     }
   }, [adFree, forceAdFreeForIosScreenshots])
 
@@ -301,6 +329,10 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
     setRestoreBusy(true)
     setStatusMessage('')
     setStatusTone('neutral')
+    await trackEvent('purchase_restore', {
+      result: 'started',
+      store: Platform.OS,
+    })
 
     try {
       await restoreStorePurchases()
@@ -311,6 +343,10 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       await saveEntitlements({ adFree: owned })
       setStatusMessage(owned ? t('settings.purchasesRestored') : t('settings.noPurchasesToRestore'))
       setStatusTone(owned ? 'success' : 'neutral')
+      await trackEvent('purchase_restore', {
+        result: owned ? 'restored' : 'none_found',
+        store: Platform.OS,
+      })
     } catch (error: any) {
       const purchaseError = getPurchaseMessage({
         code: error?.code,
@@ -318,6 +354,11 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
       })
       setStatusMessage(purchaseError.text)
       setStatusTone(purchaseError.tone)
+      await trackEvent('purchase_restore', {
+        result: 'error',
+        store: Platform.OS,
+        code: error?.code ?? 'unknown',
+      })
     } finally {
       setRestoreBusy(false)
     }
@@ -325,6 +366,10 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
 
   const openPrivacyChoices = useCallback(async () => {
     const shown = await showAdsPrivacyOptions().catch(() => false)
+    await trackEvent('privacy_choices_opened', {
+      shown,
+      store: Platform.OS,
+    })
     if (shown) {
       const consent = await gatherAdsConsent().catch(() => ({
         canRequestAds: false,

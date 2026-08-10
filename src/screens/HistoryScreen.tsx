@@ -14,6 +14,7 @@ import { getHistory, getWorkouts } from '../data/storage'
 import InlineAdCard from '../components/InlineAdCard'
 import { Spacing, FontSize, FontWeight, Radius, useColors } from '../theme'
 import { formatLocalizedDate, t, useI18n } from '../i18n'
+import { trackEvent } from '../lib/analytics'
 
 interface Stats {
   totalSessions: number
@@ -133,7 +134,10 @@ export default function HistoryScreen({ navigation }: Props) {
   const QuickStart = (
     <TouchableOpacity
       style={styles.createCard}
-      onPress={() => navigation.navigate('WorkoutBuilder', {})}
+      onPress={() => {
+        void trackEvent('workout_builder_opened', { source: 'history' })
+        navigation.navigate('WorkoutBuilder', {})
+      }}
       activeOpacity={0.7}
     >
       <View style={styles.createIcon}>
@@ -182,7 +186,15 @@ export default function HistoryScreen({ navigation }: Props) {
               <React.Fragment key={entry.id}>
                 <TouchableOpacity
                   style={styles.row}
-                  onPress={() => navigation.navigate('ActiveWorkout', { workoutId: entry.workoutId })}
+                  onPress={() => {
+                    void trackEvent('workout_selected', {
+                      workout_id: entry.workoutId,
+                      workout_name: entry.workoutName,
+                      source: 'history',
+                      prior_completed: entry.completed,
+                    })
+                    navigation.navigate('ActiveWorkout', { workoutId: entry.workoutId })
+                  }}
                   activeOpacity={0.7}
                 >
                   <View style={styles.rowInfo}>
