@@ -102,3 +102,11 @@ npx expo start
 ```powershell
 npx tsc --noEmit
 ```
+# AdMob unit IDs
+
+Banner placements are wired through Expo public env vars. If these are missing, the app falls back to Google test ads.
+
+- `EXPO_PUBLIC_ADMOB_IOS_BANNER_FOOTER_UNIT_ID`
+- `EXPO_PUBLIC_ADMOB_ANDROID_BANNER_FOOTER_UNIT_ID`
+- `EXPO_PUBLIC_ADMOB_IOS_BANNER_INLINE_UNIT_ID`
+- `EXPO_PUBLIC_ADMOB_ANDROID_BANNER_INLINE_UNIT_ID`

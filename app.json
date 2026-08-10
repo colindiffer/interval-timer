@@ -2,7 +2,7 @@
   "expo": {
     "name": "Flash Interval Timer Workout",
     "slug": "IntervalTimer",
-    "version": "1.0.7",
+    "version": "1.0.8",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -14,19 +14,18 @@
     },
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "16",
+      "buildNumber": "17",
       "bundleIdentifier": "com.differapps.intervaltimer",
       "googleServicesFile": "./GoogleService-Info.plist",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false,
-        "UIBackgroundModes": ["audio"]
+        "ITSAppUsesNonExemptEncryption": false
       },
       "entitlements": {
         "com.apple.developer.applesignin": ["Default"]
       }
     },
     "android": {
-      "versionCode": 18,
+      "versionCode": 19,
       "package": "com.differapps.intervaltimer",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
@@ -67,8 +66,8 @@
       [
         "react-native-google-mobile-ads",
         {
-          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
-          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
+          "androidAppId": "ca-app-pub-7047560171408604~4042284372",
+          "iosAppId": "ca-app-pub-7047560171408604~4042284372",
           "userTrackingUsageDescription": "This identifier will be used to deliver more relevant ads and measure ad performance."
         }
       ]

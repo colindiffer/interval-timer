@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { View, Text, StyleSheet } from 'react-native'
 import { FontSize, Radius, useColors } from '../theme'
 import { getMobileAdsModule } from '../lib/ads'
+import { getBannerUnitId } from '../lib/adUnits'
 
 type Variant = 'footer' | 'inline'
 
@@ -20,11 +21,12 @@ export default function TestBannerAd({ variant }: { variant: Variant }) {
   }
 
   const { BannerAd, BannerAdSize, TestIds } = adsModule
+  const unitId = getBannerUnitId(variant) ?? TestIds.BANNER
 
   return (
     <View style={variant === 'inline' ? styles.inlineWrap : styles.footerWrap}>
       <BannerAd
-        unitId={TestIds.BANNER}
+        unitId={unitId}
         size={BannerAdSize.BANNER}
         onAdFailedToLoad={() => setFailed(true)}
       />
