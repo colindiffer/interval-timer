@@ -46,6 +46,14 @@
           }
         },
         {
+          "client_id": "703339875432-s7loosllm96j9oai32g9vs953pmdgu3t.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.differapps.intervaltimer",
+            "certificate_hash": "f3019947c57d59194a1da2b6386a2d564e4acd09"
+          }
+        },
+        {
           "client_id": "703339875432-tfllra0g7jffk4d3u4hj1101d5eua0ko.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
