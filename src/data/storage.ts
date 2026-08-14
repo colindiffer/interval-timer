@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { AppSettings, HistoryEntry, Workout } from '../types'
+import { AppSettings, HistoryEntry, PhaseColorKey, Workout } from '../types'
 import { getPresetWorkouts } from './presets'
-import { DEFAULT_PHASE_COLORS } from '../theme'
+import { DEFAULT_PHASE_COLORS } from '../theme/colors'
 
 const KEYS = {
   workouts:    'workouts_v1',
@@ -30,17 +30,28 @@ const LEGACY_DEFAULT_PHASE_COLOR_SETS = [
   },
 ] as const
 
+async function readStoredJson<T>(key: string, fallback: T): Promise<T> {
+  const raw = await AsyncStorage.getItem(key)
+  if (!raw) return fallback
+
+  try {
+    return JSON.parse(raw) as T
+  } catch (error) {
+    console.warn(`Failed to parse storage key: ${key}`, error)
+    await AsyncStorage.removeItem(key).catch(() => undefined)
+    return fallback
+  }
+}
+
 // ── Workouts ──────────────────────────────────────────────────────────────────
 
 export async function getWorkouts(): Promise<Workout[]> {
-  const raw = await AsyncStorage.getItem(KEYS.workouts)
-  const saved: Workout[] = raw ? JSON.parse(raw) : []
+  const saved = await readStoredJson<Workout[]>(KEYS.workouts, [])
   return [...getPresetWorkouts(), ...saved]
 }
 
 export async function getUserWorkouts(): Promise<Workout[]> {
-  const raw = await AsyncStorage.getItem(KEYS.workouts)
-  return raw ? JSON.parse(raw) : []
+  return readStoredJson<Workout[]>(KEYS.workouts, [])
 }
 
 export async function saveWorkout(workout: Workout): Promise<void> {
@@ -73,8 +84,7 @@ export function generateId(): string {
 // ── Favourites ────────────────────────────────────────────────────────────────
 
 export async function getFavourites(): Promise<string[]> {
-  const raw = await AsyncStorage.getItem(KEYS.favourites)
-  return raw ? JSON.parse(raw) : []
+  return readStoredJson<string[]>(KEYS.favourites, [])
 }
 
 export async function setFavourites(ids: string[]): Promise<void> {
@@ -97,8 +107,7 @@ export async function toggleFavourite(id: string): Promise<string[]> {
 // ── History ───────────────────────────────────────────────────────────────────
 
 export async function getHistory(): Promise<HistoryEntry[]> {
-  const raw = await AsyncStorage.getItem(KEYS.history)
-  return raw ? JSON.parse(raw) : []
+  return readStoredJson<HistoryEntry[]>(KEYS.history, [])
 }
 
 export async function addHistoryEntry(entry: HistoryEntry): Promise<void> {
@@ -131,10 +140,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 }
 
 export async function getSettings(): Promise<AppSettings> {
-  const raw = await AsyncStorage.getItem(KEYS.settings)
-  if (!raw) return DEFAULT_SETTINGS
-
-  const parsed = JSON.parse(raw)
+  const parsed = await readStoredJson<Partial<AppSettings>>(KEYS.settings, DEFAULT_SETTINGS)
   const validLocales: AppSettings['locale'][] = ['system', 'en', 'es', 'fr', 'de', 'pt-BR', 'ja']
   const validThemes: AppSettings['soundTheme'][] = ['beep', 'bell', 'gong', 'whistle']
   const legacySoundThemeMap: Record<string, AppSettings['soundTheme']> = {
@@ -146,21 +152,24 @@ export async function getSettings(): Promise<AppSettings> {
   }
 
   const rawTheme = parsed.soundTheme
-  const soundTheme: AppSettings['soundTheme'] = validThemes.includes(rawTheme)
+  const soundTheme: AppSettings['soundTheme'] =
+    rawTheme !== undefined && validThemes.includes(rawTheme)
     ? rawTheme
-    : legacySoundThemeMap[rawTheme] ?? DEFAULT_SETTINGS.soundTheme
-  const locale: AppSettings['locale'] = validLocales.includes(parsed.locale)
-    ? parsed.locale
+    : (rawTheme ? legacySoundThemeMap[rawTheme] : undefined) ?? DEFAULT_SETTINGS.soundTheme
+  const rawLocale = parsed.locale
+  const locale: AppSettings['locale'] = rawLocale !== undefined && validLocales.includes(rawLocale)
+    ? rawLocale
     : DEFAULT_SETTINGS.locale
+  const parsedPhaseColors = parsed.phaseColors as Partial<Record<PhaseColorKey, string>> | undefined
   const usesLegacyPhaseDefaults = LEGACY_DEFAULT_PHASE_COLOR_SETS.some(legacyColors =>
     Object.entries(legacyColors).every(
-      ([key, value]) => parsed.phaseColors?.[key] === value,
+      ([key, value]) => parsedPhaseColors?.[key as PhaseColorKey] === value,
     )
   )
-  const phaseColors = parsed.phaseColors && !usesLegacyPhaseDefaults
+  const phaseColors = parsedPhaseColors && !usesLegacyPhaseDefaults
     ? {
         ...DEFAULT_SETTINGS.phaseColors,
-        ...parsed.phaseColors,
+        ...parsedPhaseColors,
       }
     : DEFAULT_SETTINGS.phaseColors
 
@@ -176,4 +185,19 @@ export async function getSettings(): Promise<AppSettings> {
 export async function saveSettings(settings: Partial<AppSettings>): Promise<void> {
   const current = await getSettings()
   await AsyncStorage.setItem(KEYS.settings, JSON.stringify({ ...current, ...settings }))
+}
+
+export async function clearUserData(options: { preserveSettings?: boolean } = {}): Promise<void> {
+  const keysToRemove = [
+    KEYS.workouts,
+    KEYS.history,
+    KEYS.favourites,
+    KEYS.lastWorkout,
+  ]
+
+  if (!options.preserveSettings) {
+    keysToRemove.push(KEYS.settings)
+  }
+
+  await AsyncStorage.multiRemove(keysToRemove)
 }

@@ -55,19 +55,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     // Restore guest flag
-    AsyncStorage.getItem(GUEST_KEY).then(val => {
-      if (val === 'true') setIsGuest(true)
-    })
+    AsyncStorage.getItem(GUEST_KEY)
+      .then(val => {
+        if (val === 'true') setIsGuest(true)
+      })
+      .catch(error => {
+        console.warn('Failed to restore guest session', error)
+      })
+
+    const loadingFallback = setTimeout(() => {
+      setLoading(current => {
+        if (current) {
+          console.warn('Auth state restore timed out; continuing without cached session.')
+        }
+        return false
+      })
+    }, 5000)
 
     // Firebase persists its own session — this fires immediately with
     // the cached user (or null) so we can gate the navigator.
     const unsubscribe = auth().onAuthStateChanged(u => {
+      clearTimeout(loadingFallback)
       setUser(u)
       setLoading(false)
       void setAnalyticsUser(u)
     })
 
-    return unsubscribe
+    return () => {
+      clearTimeout(loadingFallback)
+      unsubscribe()
+    }
   }, [])
 
   const signInGoogle = useCallback(async () => {

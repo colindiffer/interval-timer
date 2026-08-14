@@ -1,7 +1,7 @@
 import firestore from '@react-native-firebase/firestore'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Workout } from '../types'
-import { getUserWorkouts, saveWorkout } from './storage'
+import { clearUserData, getUserWorkouts, saveWorkout } from './storage'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -102,4 +102,14 @@ export async function syncOnSignIn(userId: string): Promise<void> {
 
   const toDownload = cloudWorkouts.filter(w => !localIds.has(w.id))
   await Promise.all(toDownload.map(w => saveWorkout(w)))
+}
+
+export async function deleteAccountData(userId: string): Promise<void> {
+  const snap = await workoutsCol(userId).get()
+  await Promise.all(snap.docs.map(doc => doc.ref.delete()))
+  await firestore().collection('users').doc(userId).delete().catch(() => undefined)
+}
+
+export async function clearLocalAccountData(): Promise<void> {
+  await clearUserData({ preserveSettings: true })
 }
