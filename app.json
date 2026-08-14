@@ -2,7 +2,7 @@
   "expo": {
     "name": "Flash Interval Timer Workout",
     "slug": "IntervalTimer",
-    "version": "1.0.8",
+    "version": "1.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -14,14 +14,16 @@
     },
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "17",
+      "buildNumber": "21",
       "bundleIdentifier": "com.differapps.intervaltimer",
       "googleServicesFile": "./GoogleService-Info.plist",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       },
       "entitlements": {
-        "com.apple.developer.applesignin": ["Default"]
+        "com.apple.developer.applesignin": [
+          "Default"
+        ]
       }
     },
     "android": {
@@ -68,7 +70,14 @@
         {
           "androidAppId": "ca-app-pub-7047560171408604~4042284372",
           "iosAppId": "ca-app-pub-7047560171408604~4042284372",
+          "delayAppMeasurementInit": true,
           "userTrackingUsageDescription": "This identifier will be used to deliver more relevant ads and measure ad performance."
+        }
+      ],
+      [
+        "expo-tracking-transparency",
+        {
+          "userTrackingPermission": "This identifier will be used to deliver more relevant ads and measure ad performance."
         }
       ]
     ],
