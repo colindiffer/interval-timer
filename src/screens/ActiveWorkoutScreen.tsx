@@ -3,7 +3,7 @@ import {
   View, Text, StyleSheet, TouchableOpacity, StatusBar, AppState, AppStateStatus, Platform,
 } from 'react-native'
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { NativeStackScreenProps } from '@react-navigation/native-stack'
 import Svg, { Path } from 'react-native-svg'
 
@@ -33,39 +33,7 @@ import { trackEvent, workoutAnalyticsParams } from '../lib/analytics'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ActiveWorkout'>
 
-/** Mirrors TimerEngine.buildSequence — produces a plain serialisable sequence. */
-function buildBgSequence(workout: Workout): BgPhaseStep[] {
-  const steps: BgPhaseStep[] = []
-  const intervals     = workout.intervals?.length ? workout.intervals : null
-  const skipLastRest  = workout.skipLastRest !== false
-
-  if (workout.warmupDuration > 0) {
-    steps.push({ type: 'warmup', duration: workout.warmupDuration, rep: 0 })
-  }
-
-  if (intervals) {
-    intervals.forEach((interval, index) => {
-      const rep = index + 1
-      steps.push({ type: 'work', duration: interval.workDuration, rep })
-      if ((index < intervals.length - 1 || !skipLastRest) && interval.restDuration > 0) {
-        steps.push({ type: 'rest', duration: interval.restDuration, rep })
-      }
-    })
-  } else {
-    for (let i = 1; i <= workout.reps; i++) {
-      steps.push({ type: 'work', duration: workout.workDuration, rep: i })
-      if ((i < workout.reps || !skipLastRest) && workout.restDuration > 0) {
-        steps.push({ type: 'rest', duration: workout.restDuration, rep: i })
-      }
-    }
-  }
-
-  if (workout.cooldownDuration > 0) {
-    steps.push({ type: 'cooldown', duration: workout.cooldownDuration, rep: 0 })
-  }
-
-  return steps
-}
+const REST_EXTENSION_SECONDS = 10
 
 function formatDuration(seconds: number): string {
   if (seconds === 0) return ''
@@ -131,13 +99,6 @@ function nextPhaseLabel(phase: string): string {
   return phase
 }
 
-function findCurrentStepIndex(sequence: BgPhaseStep[], currentPhase: TimerState['currentPhase'], currentRep: number): number {
-  return Math.max(
-    0,
-    sequence.findIndex(step => step.type === currentPhase && step.rep === currentRep)
-  )
-}
-
 function advanceIosBackgroundSnapshot(snapshot: IosBackgroundSnapshot): {
   stepIndex: number
   countdown: number
@@ -195,6 +156,10 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
   const C = useColors()
   const { theme } = useTheme()
   const styles = createStyles(C)
+  // SafeAreaView measures zero insets while this full-screen modal slides in, so pad from
+  // the app-level provider instead.
+  const insets = useSafeAreaInsets()
+  const safeAreaPadding = { paddingTop: insets.top, paddingBottom: insets.bottom }
   const { workoutId } = route.params
 
   const [timerState, setTimerState] = useState<TimerState | null>(null)
@@ -271,8 +236,7 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
       ) {
         try {
           const workout = workoutRef.current
-          const seq = buildBgSequence(workout)
-          const currentStep = findCurrentStepIndex(seq, engineState.currentPhase, engineState.currentRep)
+          const { sequence: seq, stepIndex: currentStep } = timerEngine.getSequence()
 
           if (Platform.OS === 'android') {
             const notificationsAllowed = await ensureNotificationPermission()
@@ -497,6 +461,8 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
     })
 
     const unsubPhase = timerEngine.onPhaseChange((phase) => {
+      // A new step (including a replayed one) must not count as a countdown tick.
+      prevCountdownRef.current = null
       const currentSettings = settingsRef.current
       const w = workoutRef.current
       const effectiveTheme = w?.soundTheme ?? currentSettings.soundTheme
@@ -611,6 +577,25 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
     }
   }, [])
 
+  // Phase changes only push to the Live Activity while running, and +10s rest is not
+  // a phase change, so manual controls push the current position themselves.
+  const syncLiveActivity = useCallback(() => {
+    const state = timerEngine.getState()
+    if (!liveActivityIdRef.current || state.status === 'complete') return
+
+    const { phaseColors } = settingsRef.current
+    const isPaused = state.status === 'paused'
+    updateLiveActivity(liveActivityIdRef.current, {
+      phaseName: phaseLabel(state.currentPhase),
+      phaseColorHex: phaseColors[state.currentPhase as keyof typeof phaseColors] ?? phaseColors.work,
+      endTime: (Date.now() + state.countdown * 1000) / 1000,
+      phaseIndex: state.currentRep > 0 ? state.currentRep - 1 : 0,
+      totalPhases: state.totalReps || 1,
+      isPaused,
+      pausedSecondsRemaining: isPaused ? state.countdown : 0,
+    }).catch(() => {})
+  }, [])
+
   const handlePauseResume = useCallback(async () => {
     if (isBackgroundControlled) {
       const bgState = await readBackgroundState()
@@ -709,7 +694,27 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
     }
 
     timerEngine.skipToNextStep()
-  }, [isBackgroundControlled])
+    syncLiveActivity()
+  }, [isBackgroundControlled, syncLiveActivity])
+
+  // The background service only runs while the app is away, so these act on the engine alone.
+  const handleStepControl = useCallback((control: 'back' | 'restart' | 'add_rest') => {
+    if (isBackgroundControlled) return
+    const state = timerEngine.getState()
+    void trackEvent(`workout_${control}`, {
+      workout_id: workoutId,
+      workout_name: state.workoutName,
+      phase: state.currentPhase,
+      rep: state.currentRep,
+      seconds_left: state.countdown,
+    })
+
+    if (control === 'back') timerEngine.previousStep()
+    else if (control === 'restart') timerEngine.restartStep()
+    else timerEngine.extendRest(REST_EXTENSION_SECONDS)
+
+    syncLiveActivity()
+  }, [isBackgroundControlled, syncLiveActivity])
 
   const handleExit = useCallback(() => {
     const state = timerEngine.getState()
@@ -753,12 +758,14 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
   }
 
   const isDone  = timerState.status === 'complete'
-  const canSkip = timerState.status !== 'idle' && timerState.status !== 'complete' && timerState.nextPhase !== null
+  const inProgress = timerState.status === 'running' || timerState.status === 'paused'
+  const canSkip = timerState.nextPhase !== null
+  const canGoBack = timerEngine.canGoBack()
 
   // Completion screen
   if (isDone) {
     return (
-      <SafeAreaView style={[styles.root, { backgroundColor: C.bg }]} edges={['top', 'bottom']}>
+      <View style={[styles.root, { backgroundColor: C.bg }, safeAreaPadding]}>
         <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} />
         <View style={styles.doneContainer}>
           <View style={[styles.doneCircle, { backgroundColor: settings.phaseColors.complete }]}>
@@ -796,14 +803,14 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
             <Text style={styles.doneSecondaryText}>{t('workout.backToLibrary')}</Text>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+      </View>
     )
   }
 
   return (
     <View style={styles.root}>
       <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} />
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <View style={[styles.safe, safeAreaPadding]}>
 
         {/* Top bar */}
         <View style={styles.topBar}>
@@ -871,10 +878,43 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
           ) : (
             <Text style={styles.nextLabel}>{t('workout.lastPhase')}</Text>
           )}
-          {canSkip ? (
-            <TouchableOpacity style={styles.skipBtn} onPress={() => void handleSkip()} activeOpacity={0.7}>
-              <Text style={styles.skipBtnText}>{t('workout.skipAhead')}</Text>
-            </TouchableOpacity>
+          {inProgress ? (
+            <View style={styles.controls}>
+              {/* Always takes up its row, so the buttons below don't move between phases. */}
+              <TouchableOpacity
+                style={[styles.controlBtn, timerState.currentPhase !== 'rest' && styles.controlHidden]}
+                onPress={() => handleStepControl('add_rest')}
+                disabled={timerState.currentPhase !== 'rest'}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.controlBtnText}>{t('workout.addRest', { count: REST_EXTENSION_SECONDS })}</Text>
+              </TouchableOpacity>
+              <View style={styles.controlRow}>
+                <TouchableOpacity
+                  style={[styles.controlBtn, !canGoBack && styles.controlDisabled]}
+                  onPress={() => handleStepControl('back')}
+                  disabled={!canGoBack}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.controlBtnText}>{t('workout.back')}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.controlBtn}
+                  onPress={() => handleStepControl('restart')}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.controlBtnText}>{t('workout.restart')}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.controlBtn, !canSkip && styles.controlDisabled]}
+                  onPress={() => void handleSkip()}
+                  disabled={!canSkip}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.controlBtnText}>{t('workout.skipAhead')}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
           ) : null}
         </View>
 
@@ -883,7 +923,7 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
           <ExitButton onExit={handleExit} />
         </View>
 
-      </SafeAreaView>
+      </View>
     </View>
   )
 }
@@ -955,8 +995,19 @@ function createStyles(C: ReturnType<typeof useColors>) {
       fontSize: FontSize.sm,
       color:    C.textTertiary,
     },
-    skipBtn: {
+    controls: {
       marginTop:         Spacing.md,
+      alignItems:        'center',
+      gap:               Spacing.sm,
+      paddingHorizontal: Spacing.md,
+    },
+    controlRow: {
+      flexDirection:  'row',
+      flexWrap:       'wrap',
+      justifyContent: 'center',
+      gap:            Spacing.sm,
+    },
+    controlBtn: {
       paddingHorizontal: Spacing.md,
       paddingVertical:   Spacing.sm,
       borderRadius:      Radius.pill,
@@ -964,10 +1015,16 @@ function createStyles(C: ReturnType<typeof useColors>) {
       borderColor:       C.border,
       backgroundColor:   C.bgCard,
     },
-    skipBtnText: {
+    controlBtnText: {
       fontSize:   FontSize.sm,
       fontWeight: FontWeight.semibold,
       color:      C.accent,
+    },
+    controlDisabled: {
+      opacity: 0.35,
+    },
+    controlHidden: {
+      opacity: 0,
     },
     exitArea: {
       paddingBottom: Spacing.xl,

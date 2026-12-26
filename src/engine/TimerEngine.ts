@@ -196,6 +196,52 @@ class TimerEngine {
     this.completeWorkout(this.state.elapsedTotal)
   }
 
+  canGoBack(): boolean {
+    return this.currentStepIndex > 0
+  }
+
+  previousStep(): void {
+    if (!this.canGoBack()) return
+    this.replayStep(this.currentStepIndex - 1)
+  }
+
+  restartStep(): void {
+    this.replayStep(this.currentStepIndex)
+  }
+
+  /** Lengthens the rest in progress. No-op during any other phase. */
+  extendRest(seconds: number): void {
+    if (this.state.status !== 'running' && this.state.status !== 'paused') return
+    const step = this.sequence[this.currentStepIndex]
+    if (step?.type !== 'rest') return
+
+    // Stored on the step so the background hand-off and resume see the new length.
+    const duration = step.duration + seconds
+    this.sequence[this.currentStepIndex] = { ...step, duration }
+    this.state = {
+      ...this.state,
+      countdown: this.state.countdown + seconds,
+      phaseDuration: duration,
+    }
+    this.emitTick()
+  }
+
+  /** The loaded steps and position, for handing the workout to a background runner. */
+  getSequence(): { sequence: PhaseStep[]; stepIndex: number } {
+    return { sequence: [...this.sequence], stepIndex: this.currentStepIndex }
+  }
+
+  private replayStep(stepIndex: number): void {
+    if (this.state.status !== 'running' && this.state.status !== 'paused') return
+    this.moveToStep(stepIndex)
+
+    // Restart the clock so the new step gets a full first second.
+    if (this.state.status === 'running') {
+      this.clearInterval()
+      this.startInterval()
+    }
+  }
+
   stop(): void {
     this.clearInterval()
     this.state = this.makeIdleState()
