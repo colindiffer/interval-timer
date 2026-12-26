@@ -1,4 +1,4 @@
-import { PhaseColorKey } from '../types'
+import { PhaseColorKey, PhaseType } from '../types'
 
 export const DEFAULT_PHASE_COLORS: Record<PhaseColorKey, string> = {
   work:     '#FF6D00',  // app orange
@@ -68,3 +68,7 @@ export const LightColors = {
 
 // Default export is dark — components that use useTheme() will pick the right one at runtime
 export const Colors = DarkColors
+
+export function phaseColor(colors: Record<PhaseColorKey, string>, phase: PhaseType): string {
+  return colors[phase === 'ready' ? 'warmup' : phase]
+}

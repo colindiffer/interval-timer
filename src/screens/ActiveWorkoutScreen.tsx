@@ -8,13 +8,14 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack'
 import Svg, { Path } from 'react-native-svg'
 
 import { RootStackParamList } from '../navigation/types'
-import { AppSettings, TimerState, Workout } from '../types'
+import { AppSettings, PhaseType, TimerState, Workout } from '../types'
 import { timerEngine } from '../engine/TimerEngine'
 import {
   getWorkouts, getFavourites, toggleFavourite,
   addHistoryEntry, setLastWorkoutId, generateId, getSettings, DEFAULT_SETTINGS,
 } from '../data/storage'
 import { Spacing, Radius, FontSize, FontWeight, useColors, useTheme } from '../theme'
+import { phaseColor } from '../theme/colors'
 import CircularTimer from '../components/CircularTimer'
 import ExitButton from '../components/ExitButton'
 import { cuePlayer } from '../audio/cuePlayer'
@@ -68,6 +69,8 @@ function mergeBgState(previous: TimerState | null, bgState: BgTimerState): Timer
     phaseDuration: bgState.phaseDuration,
     currentRep: bgState.currentRep,
     totalReps: bgState.totalReps,
+    currentSet: bgState.currentSet,
+    totalSets: bgState.totalSets,
     elapsedTotal: bgState.elapsedTotal,
     nextPhase: bgState.nextPhase,
     nextPhaseDuration: bgState.nextPhaseDuration,
@@ -84,6 +87,7 @@ interface IosBackgroundSnapshot {
 }
 
 function phaseLabel(phase: string): string {
+  if (phase === 'ready') return t('workout.getReady')
   if (phase === 'work') return t('common.work')
   if (phase === 'rest') return t('common.rest')
   if (phase === 'warmup') return t('common.warmup')
@@ -97,6 +101,12 @@ function nextPhaseLabel(phase: string): string {
   if (phase === 'warmup') return t('workout.nextWarmup')
   if (phase === 'cooldown') return t('workout.nextCooldown')
   return phase
+}
+
+// The Live Activity has no notion of sets, so it shows progress through all of them.
+function liveActivityProgress(state: TimerState): { phaseIndex: number; totalPhases: number } {
+  const done = state.currentRep > 0 ? (state.currentSet - 1) * state.totalReps + state.currentRep - 1 : 0
+  return { phaseIndex: done, totalPhases: state.totalReps * state.totalSets || 1 }
 }
 
 function advanceIosBackgroundSnapshot(snapshot: IosBackgroundSnapshot): {
@@ -253,6 +263,7 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
               countdown:   engineState.countdown,
               status:      'running',
               totalReps:   engineState.totalReps,
+              totalSets:   engineState.totalSets,
               currentRep:  engineState.currentRep,
               workoutName: engineState.workoutName,
               elapsedTotal: engineState.elapsedTotal,
@@ -346,7 +357,7 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
       await setLastWorkoutId(workoutId)
 
       // Load but do NOT start — user taps the circle to start
-      timerEngine.load(found)
+      timerEngine.load(found, appSettings.getReadySeconds)
     }
 
     init()
@@ -408,16 +419,14 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
 
         // Start Live Activity on first run tick
         if (isLiveActivitySupported() && !liveActivityIdRef.current && workoutRef.current) {
-          const phaseColor = currentSettings.phaseColors[state.currentPhase as keyof typeof currentSettings.phaseColors]
-            ?? currentSettings.phaseColors.work
+          const color = phaseColor(currentSettings.phaseColors, state.currentPhase as PhaseType)
           startLiveActivity({
             workoutName: state.workoutName,
             initialState: {
               phaseName: phaseLabel(state.currentPhase),
-              phaseColorHex: phaseColor,
+              phaseColorHex: color,
               endTime: (Date.now() + state.countdown * 1000) / 1000,
-              phaseIndex: state.currentRep > 0 ? state.currentRep - 1 : 0,
-              totalPhases: state.totalReps || 1,
+              ...liveActivityProgress(state),
               isPaused: false,
               pausedSecondsRemaining: 0,
             },
@@ -471,8 +480,8 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
         cuePlayer.play(effectiveTheme)
       }
       if (effectiveVoice) {
-        const { currentRep, totalReps } = timerEngine.getState()
-        cuePlayer.speak(phaseCueText(phase, currentRep, totalReps))
+        const { currentRep, totalReps, currentSet, totalSets } = timerEngine.getState()
+        cuePlayer.speak(phaseCueText(phase, currentRep, totalReps, currentSet === totalSets))
       }
       if (currentSettings.vibrationCues) {
         buzzForPhaseStart(phase)
@@ -481,14 +490,12 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
       // Update Live Activity for new phase
       const engineState = timerEngine.getState()
       if (liveActivityIdRef.current && engineState.status === 'running') {
-        const phaseColor = currentSettings.phaseColors[phase as keyof typeof currentSettings.phaseColors]
-          ?? currentSettings.phaseColors.work
+        const color = phaseColor(currentSettings.phaseColors, phase as PhaseType)
         updateLiveActivity(liveActivityIdRef.current, {
           phaseName: phaseLabel(phase),
-          phaseColorHex: phaseColor,
+          phaseColorHex: color,
           endTime: (Date.now() + engineState.countdown * 1000) / 1000,
-          phaseIndex: engineState.currentRep > 0 ? engineState.currentRep - 1 : 0,
-          totalPhases: engineState.totalReps || 1,
+          ...liveActivityProgress(engineState),
           isPaused: false,
           pausedSecondsRemaining: 0,
         }).catch(() => {})
@@ -503,7 +510,8 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
         workout_id: workoutId,
         workout_name: state.workoutName,
         elapsed_seconds: Math.round(state.elapsedTotal),
-        total_reps: state.totalReps,
+        total_reps: state.totalReps * state.totalSets,
+        sets: state.totalSets,
       })
       const effectiveVoice = w?.voiceCues !== undefined ? w.voiceCues : currentSettings.voiceCues
       if (effectiveVoice) {
@@ -543,6 +551,11 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
 
       const state = timerEngine.getState()
       if (!hasStartedRef.current || state.status === 'idle') return
+      // Leaving during the lead-in is not a workout.
+      if (state.currentPhase === 'ready') {
+        timerEngine.stop()
+        return
+      }
 
       const elapsed = startTimeRef.current
         ? Math.round((Date.now() - startTimeRef.current) / 1000)
@@ -587,10 +600,9 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
     const isPaused = state.status === 'paused'
     updateLiveActivity(liveActivityIdRef.current, {
       phaseName: phaseLabel(state.currentPhase),
-      phaseColorHex: phaseColors[state.currentPhase as keyof typeof phaseColors] ?? phaseColors.work,
+      phaseColorHex: phaseColor(phaseColors, state.currentPhase),
       endTime: (Date.now() + state.countdown * 1000) / 1000,
-      phaseIndex: state.currentRep > 0 ? state.currentRep - 1 : 0,
-      totalPhases: state.totalReps || 1,
+      ...liveActivityProgress(state),
       isPaused,
       pausedSecondsRemaining: isPaused ? state.countdown : 0,
     }).catch(() => {})
@@ -636,14 +648,12 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
       // Update Live Activity to show paused state
       if (liveActivityIdRef.current) {
         const currentSettings = settingsRef.current
-        const phaseColor = currentSettings.phaseColors[state.currentPhase as keyof typeof currentSettings.phaseColors]
-          ?? currentSettings.phaseColors.work
+        const color = phaseColor(currentSettings.phaseColors, state.currentPhase as PhaseType)
         updateLiveActivity(liveActivityIdRef.current, {
           phaseName: phaseLabel(state.currentPhase),
-          phaseColorHex: phaseColor,
+          phaseColorHex: color,
           endTime: (Date.now() + state.countdown * 1000) / 1000,
-          phaseIndex: state.currentRep > 0 ? state.currentRep - 1 : 0,
-          totalPhases: state.totalReps || 1,
+          ...liveActivityProgress(state),
           isPaused: true,
           pausedSecondsRemaining: state.countdown,
         }).catch(() => {})
@@ -664,14 +674,12 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
       // Update Live Activity back to running
       if (liveActivityIdRef.current) {
         const currentSettings = settingsRef.current
-        const phaseColor = currentSettings.phaseColors[state.currentPhase as keyof typeof currentSettings.phaseColors]
-          ?? currentSettings.phaseColors.work
+        const color = phaseColor(currentSettings.phaseColors, state.currentPhase as PhaseType)
         updateLiveActivity(liveActivityIdRef.current, {
           phaseName: phaseLabel(state.currentPhase),
-          phaseColorHex: phaseColor,
+          phaseColorHex: color,
           endTime: (Date.now() + state.countdown * 1000) / 1000,
-          phaseIndex: state.currentRep > 0 ? state.currentRep - 1 : 0,
-          totalPhases: state.totalReps || 1,
+          ...liveActivityProgress(state),
           isPaused: false,
           pausedSecondsRemaining: 0,
         }).catch(() => {})
@@ -750,7 +758,7 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
     })
     hasStartedRef.current = false
     startTimeRef.current = 0
-    timerEngine.load(workout)
+    timerEngine.load(workout, settingsRef.current.getReadySeconds)
   }, [workoutId])
 
   if (!timerState) {
@@ -781,9 +789,9 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
               </Svg>
             </View>
             <Text style={styles.doneName}>{timerState.workoutName}</Text>
-            {timerState.totalReps > 1 ? (
+            {timerState.totalReps * timerState.totalSets > 1 ? (
               <Text style={styles.doneStats}>
-                {t('workout.repsComplete', { count: timerState.totalReps })}
+                {t('workout.repsComplete', { count: timerState.totalReps * timerState.totalSets })}
               </Text>
             ) : null}
             <Text style={styles.doneTime}>

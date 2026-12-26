@@ -134,6 +134,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   countdownBeeps: true,
   vibrationCues:  true,
   finalCountdown: 3,
+  getReadySeconds: 5,
   darkMode:       'system',
   locale:         'system',
   soundTheme:     'beep',

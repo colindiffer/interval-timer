@@ -1,5 +1,6 @@
-export type PhaseType = 'warmup' | 'work' | 'rest' | 'cooldown'
-export type PhaseColorKey = PhaseType | 'complete'
+export type PhaseType = 'ready' | 'warmup' | 'work' | 'rest' | 'cooldown'
+// 'ready' has no colour of its own; it borrows the warm-up's.
+export type PhaseColorKey = Exclude<PhaseType, 'ready'> | 'complete'
 export type SoundThemeId = 'beep' | 'bell' | 'gong' | 'whistle'
 export type SupportedLocale = 'en' | 'es' | 'fr' | 'de' | 'pt-BR' | 'ja'
 export type LocalePreference = SupportedLocale | 'system'
@@ -19,6 +20,8 @@ export interface Workout {
   skipLastRest?: boolean
   cooldownDuration: number // seconds, 0 = disabled
   intervals?: WorkoutInterval[]
+  sets?: number            // times the whole block repeats, 1 if absent
+  setRestDuration?: number // seconds of rest between sets
   variationLabel?: string
   workColor?: string
   restColor?: string
@@ -34,7 +37,9 @@ export interface TimerState {
   countdown: number        // seconds remaining in current phase
   phaseDuration: number    // total seconds for current phase
   currentRep: number
-  totalReps: number
+  totalReps: number        // per set
+  currentSet: number
+  totalSets: number
   elapsedTotal: number     // seconds
   nextPhase: PhaseType | null
   nextPhaseDuration: number
@@ -57,6 +62,7 @@ export interface AppSettings {
   countdownBeeps: boolean
   vibrationCues: boolean
   finalCountdown: number
+  getReadySeconds: number  // lead-in when there is no warm-up, 0 = off
   darkMode: boolean | 'system'
   locale: LocalePreference
   soundTheme: SoundThemeId

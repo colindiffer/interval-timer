@@ -3,6 +3,8 @@ import { View, Text, Pressable, StyleSheet, Dimensions } from 'react-native'
 import Svg, { Circle } from 'react-native-svg'
 import { PhaseColorKey, TimerState } from '../types'
 import { DEFAULT_PHASE_COLORS, FontSize, FontWeight, useColors } from '../theme'
+import { phaseColor as colorForPhase } from '../theme/colors'
+import { t } from '../i18n'
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window')
 
@@ -44,7 +46,7 @@ export default function CircularTimer({ state, onPress, phaseColors = DEFAULT_PH
 
   // Arc depletes clockwise from 12 o'clock
   const dashOffset   = CIRCUMFERENCE * (1 - progress)
-  const phaseColor   = phaseColors[state.currentPhase] ?? C.accent
+  const phaseColor   = colorForPhase(phaseColors, state.currentPhase) ?? C.accent
   const cx = SIZE / 2
   const cy = SIZE / 2
 
@@ -92,12 +94,20 @@ export default function CircularTimer({ state, onPress, phaseColors = DEFAULT_PH
           ) : null}
 
           <Text style={[styles.phaseLabel, { color: phaseColor }]}>
-            {PHASE_LABELS[state.currentPhase] ?? state.currentPhase.toUpperCase()}
+            {state.currentPhase === 'ready'
+              ? t('workout.getReady').toUpperCase()
+              : PHASE_LABELS[state.currentPhase] ?? state.currentPhase.toUpperCase()}
           </Text>
 
           <Text style={styles.countdown}>
             {formatCountdown(state.countdown)}
           </Text>
+
+          {state.totalSets > 1 ? (
+            <Text style={styles.setLabel}>
+              {t('workout.setOf', { set: state.currentSet, total: state.totalSets })}
+            </Text>
+          ) : null}
 
           {state.totalReps > 1 ? (
             <Text style={styles.repLabel}>
@@ -141,6 +151,12 @@ function createStyles(C: ReturnType<typeof useColors>) {
       color:        C.textPrimary,
       fontVariant:  ['tabular-nums'],
       lineHeight:   80,
+    },
+    setLabel: {
+      fontSize:      FontSize.sm,
+      fontWeight:    FontWeight.semibold,
+      color:         C.textSecondary,
+      letterSpacing: 2,
     },
     repLabel: {
       fontSize:   FontSize.lg,

@@ -36,6 +36,7 @@ const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.differ
 const SUPPORT_URL = 'https://colindiffer.github.io/flash-support.html'
 const PRIVACY_POLICY_URL = 'https://colindiffer.github.io/privacy_policy_interval_timer.html'
 const FINAL_COUNT_OPTIONS = [0, 3, 5]
+const GET_READY_OPTIONS = [0, 5, 10]
 const SOUND_THEMES: SoundThemeId[] = [
   'beep',
   'bell',
@@ -579,6 +580,7 @@ export default function SettingsScreen() {
               <StepperRow
                 label={t('settings.finalCount')}
                 value={settings.finalCountdown}
+                options={FINAL_COUNT_OPTIONS}
                 valueLabel={settings.finalCountdown === 0 ? t('common.off') : `${settings.finalCountdown}`}
                 onDecrease={() => {
                   const index = FINAL_COUNT_OPTIONS.indexOf(settings.finalCountdown)
@@ -593,6 +595,21 @@ export default function SettingsScreen() {
               />
             </>
           ) : null}
+          <Divider />
+          <StepperRow
+            label={t('settings.getReady')}
+            value={settings.getReadySeconds}
+            options={GET_READY_OPTIONS}
+            valueLabel={settings.getReadySeconds === 0 ? t('common.off') : t('common.secondsShort', { count: settings.getReadySeconds })}
+            onDecrease={() => {
+              const index = GET_READY_OPTIONS.indexOf(settings.getReadySeconds)
+              update({ getReadySeconds: GET_READY_OPTIONS[Math.max(0, index - 1)] })
+            }}
+            onIncrease={() => {
+              const index = GET_READY_OPTIONS.indexOf(settings.getReadySeconds)
+              update({ getReadySeconds: GET_READY_OPTIONS[Math.min(GET_READY_OPTIONS.length - 1, index + 1)] })
+            }}
+          />
           <Divider />
           <View style={styles.row}>
             <View style={styles.rowText}>
@@ -840,12 +857,14 @@ function StepperRow({
   label,
   value,
   valueLabel,
+  options,
   onDecrease,
   onIncrease,
 }: {
   label: string
   value: number
   valueLabel: string
+  options: number[]
   onDecrease: () => void
   onIncrease: () => void
 }) {
@@ -856,14 +875,14 @@ function StepperRow({
     <View style={styles.row}>
       <Text style={styles.rowLabel}>{label}</Text>
       <View style={styles.stepper}>
-        <TouchableOpacity style={styles.stepperBtn} onPress={onDecrease} disabled={value === FINAL_COUNT_OPTIONS[0]}>
-          <Text style={[styles.stepperBtnText, value === FINAL_COUNT_OPTIONS[0] && styles.stepperDisabled]}>−</Text>
+        <TouchableOpacity style={styles.stepperBtn} onPress={onDecrease} disabled={value === options[0]}>
+          <Text style={[styles.stepperBtnText, value === options[0] && styles.stepperDisabled]}>−</Text>
         </TouchableOpacity>
         <View style={styles.stepperValueWrap}>
           <Text style={styles.stepperValue}>{valueLabel}</Text>
         </View>
-        <TouchableOpacity style={styles.stepperBtn} onPress={onIncrease} disabled={value === FINAL_COUNT_OPTIONS[FINAL_COUNT_OPTIONS.length - 1]}>
-          <Text style={[styles.stepperBtnText, value === FINAL_COUNT_OPTIONS[FINAL_COUNT_OPTIONS.length - 1] && styles.stepperDisabled]}>+</Text>
+        <TouchableOpacity style={styles.stepperBtn} onPress={onIncrease} disabled={value === options[options.length - 1]}>
+          <Text style={[styles.stepperBtnText, value === options[options.length - 1] && styles.stepperDisabled]}>+</Text>
         </TouchableOpacity>
       </View>
     </View>

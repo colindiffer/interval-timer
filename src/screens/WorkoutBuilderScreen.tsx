@@ -12,6 +12,7 @@ import { getWorkouts, saveWorkout, generateId } from '../data/storage'
 import { saveWorkoutToCloud } from '../data/syncService'
 import { Spacing, Radius, FontSize, FontWeight, useColors, PHASE_COLOR_OPTIONS } from '../theme'
 import { cuePlayer } from '../audio/cuePlayer'
+import { workoutSeconds } from '../engine/sequence'
 import { useAuth } from '../context/AuthContext'
 import { t, useI18n } from '../i18n'
 import { trackEvent, workoutAnalyticsParams } from '../lib/analytics'
@@ -51,12 +52,12 @@ function getIntervals(form: Partial<Workout>, advancedEnabled: boolean): Workout
 }
 
 function totalMinutes(form: Partial<Workout>, advancedEnabled: boolean): number {
-  const warmup = form.warmupDuration ?? 0
-  const cooldown = form.cooldownDuration ?? 0
-  const intervalTotal = getIntervals(form, advancedEnabled)
-    .reduce((sum, interval) => sum + interval.workDuration + interval.restDuration, 0)
-
-  return Math.round((warmup + intervalTotal + cooldown) / 60)
+  return Math.round(workoutSeconds({
+    ...(form as Workout),
+    warmupDuration: form.warmupDuration ?? 0,
+    cooldownDuration: form.cooldownDuration ?? 0,
+    intervals: getIntervals(form, advancedEnabled),
+  }) / 60)
 }
 
 function roundToFive(seconds: number): number {
@@ -161,6 +162,8 @@ const DEFAULT: Partial<Workout> = {
   workDuration: 120,
   restDuration: 60,
   reps: 8,
+  sets: 1,
+  setRestDuration: 60,
   skipLastRest: true,
   cooldownDuration: 0,
 }
@@ -168,6 +171,7 @@ const DEFAULT: Partial<Workout> = {
 type PickerField =
   | 'workDuration'
   | 'restDuration'
+  | 'setRestDuration'
   | 'warmupDuration'
   | 'cooldownDuration'
   | { type: 'intervalWork'; index: number }
@@ -278,6 +282,7 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
     }
 
     const intervals = getIntervals(form, advancedEnabled)
+    const sets = form.sets ?? 1
     const workout: Workout = {
       id: isEditingExisting ? workoutId! : generateId(),
       name: form.name.trim(),
@@ -285,6 +290,8 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
       workDuration: intervals[0]?.workDuration ?? form.workDuration ?? 60,
       restDuration: intervals[0]?.restDuration ?? form.restDuration ?? 60,
       reps: intervals.length,
+      sets: sets > 1 ? sets : undefined,
+      setRestDuration: sets > 1 ? form.setRestDuration ?? DEFAULT.setRestDuration : undefined,
       skipLastRest: shouldSkipLastRest(form),
       cooldownDuration: form.cooldownDuration ?? 0,
       intervals: advancedEnabled ? intervals : undefined,
@@ -319,7 +326,9 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
     const field = picker.field
     if (!field) return
 
-    if (typeof field === 'string') {
+    if (field === 'setRestDuration' && seconds === 0) {
+      // A break of nothing would run two sets together; keep the previous length.
+    } else if (typeof field === 'string') {
       set({ [field]: seconds })
     } else if (field.type === 'intervalWork') {
       updateInterval(field.index, { workDuration: seconds })
@@ -334,6 +343,7 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
     const field = picker.field
     if (!field) return 0
     if (typeof field === 'string') {
+      if (field === 'setRestDuration') return form.setRestDuration ?? DEFAULT.setRestDuration!
       return (form[field as keyof Workout] as number) ?? 0
     }
 
@@ -348,6 +358,7 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
     if (!field) return ''
     if (field === 'workDuration') return t('builder.workInterval')
     if (field === 'restDuration') return t('builder.restInterval')
+    if (field === 'setRestDuration') return t('builder.setBreak')
     if (field === 'warmupDuration') return t('builder.warmup')
     if (field === 'cooldownDuration') return t('builder.cooldown')
     return field.type === 'intervalWork'
@@ -425,6 +436,34 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
         </View>
         {advancedEnabled ? (
           <Text style={styles.helperText}>{t('builder.advancedRepsHelp')}</Text>
+        ) : null}
+
+        <Text style={styles.label}>{t('builder.sets')}</Text>
+        <View style={styles.repRow}>
+          <TouchableOpacity
+            style={styles.repBtn}
+            onPress={() => set({ sets: Math.max(1, (form.sets ?? 1) - 1) })}
+          >
+            <Text style={styles.repBtnText}>−</Text>
+          </TouchableOpacity>
+          <Text style={styles.repValue}>{form.sets ?? 1}</Text>
+          <TouchableOpacity
+            style={styles.repBtn}
+            onPress={() => set({ sets: Math.min(20, (form.sets ?? 1) + 1) })}
+          >
+            <Text style={styles.repBtnText}>+</Text>
+          </TouchableOpacity>
+        </View>
+        <Text style={styles.helperText}>{t('builder.setsHelp')}</Text>
+
+        {(form.sets ?? 1) > 1 ? (
+          <>
+            <Text style={styles.label}>{t('builder.setBreakLabel')}</Text>
+            <TouchableOpacity style={styles.timeRow} onPress={() => openPicker('setRestDuration')}>
+              <Text style={styles.timeValue}>{formatTime(form.setRestDuration ?? DEFAULT.setRestDuration!)}</Text>
+              <Text style={styles.timeChevron}>›</Text>
+            </TouchableOpacity>
+          </>
         ) : null}
 
         <Text style={styles.label}>{t('builder.warmupOptional')}</Text>
@@ -613,6 +652,14 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
               </Text>
             </>
           )}
+          {(form.sets ?? 1) > 1 ? (
+            <Text style={styles.previewLine}>
+              {t('builder.setsPreview', {
+                count: form.sets ?? 1,
+                rest: formatTime(form.setRestDuration ?? DEFAULT.setRestDuration!),
+              })}
+            </Text>
+          ) : null}
           {form.cooldownDuration ? (
             <Text style={styles.previewLine}>{t('builder.cooldownPreview', { value: formatTime(form.cooldownDuration) })}</Text>
           ) : null}

@@ -1,10 +1,5 @@
 import { PhaseType, TimerState, Workout } from '../types'
-
-interface PhaseStep {
-  type: PhaseType
-  duration: number // seconds
-  rep: number      // which rep this belongs to (1-based), 0 for warmup/cooldown
-}
+import { buildSequence, PhaseStep } from './sequence'
 
 type TickListener = (state: TimerState) => void
 type PhaseChangeListener = (phase: PhaseType, next: PhaseType | null, nextDuration: number) => void
@@ -30,6 +25,8 @@ class TimerEngine {
       phaseDuration: 0,
       currentRep: 0,
       totalReps: 0,
+      currentSet: 1,
+      totalSets: 1,
       elapsedTotal: 0,
       nextPhase: null,
       nextPhaseDuration: 0,
@@ -38,56 +35,20 @@ class TimerEngine {
     }
   }
 
-  private buildSequence(workout: Workout): PhaseStep[] {
-    const steps: PhaseStep[] = []
-    const intervals = workout.intervals?.length ? workout.intervals : null
-    const skipLastRest = workout.skipLastRest !== false
-
-    if (workout.warmupDuration > 0) {
-      steps.push({ type: 'warmup', duration: workout.warmupDuration, rep: 0 })
-    }
-
-    if (intervals) {
-      intervals.forEach((interval, index) => {
-        const rep = index + 1
-        steps.push({ type: 'work', duration: interval.workDuration, rep })
-        const shouldAddRest = index < intervals.length - 1 || !skipLastRest
-        if (shouldAddRest && interval.restDuration > 0) {
-          steps.push({ type: 'rest', duration: interval.restDuration, rep })
-        }
-      })
-    } else {
-      for (let i = 1; i <= workout.reps; i++) {
-        steps.push({ type: 'work', duration: workout.workDuration, rep: i })
-        const shouldAddRest = i < workout.reps || !skipLastRest
-        if (shouldAddRest && workout.restDuration > 0) {
-          steps.push({ type: 'rest', duration: workout.restDuration, rep: i })
-        }
-      }
-    }
-
-    if (workout.cooldownDuration > 0) {
-      steps.push({ type: 'cooldown', duration: workout.cooldownDuration, rep: 0 })
-    }
-
-    return steps
-  }
-
   private stateFromStep(stepIndex: number): TimerState {
     const step = this.sequence[stepIndex]
     const nextStep = this.sequence[stepIndex + 1] ?? null
-    const workReps = this.sequence.filter(s => s.type === 'work')
-    const completedWorkReps = this.sequence
-      .slice(0, stepIndex)
-      .filter(s => s.type === 'work').length
+    const lastStep = this.sequence[this.sequence.length - 1]
 
     return {
       ...this.state,
       currentPhase: step.type,
       countdown: step.duration,
       phaseDuration: step.duration,
-      currentRep: step.type === 'work' ? completedWorkReps + 1 : completedWorkReps,
-      totalReps: workReps.length,
+      currentRep: step.rep,
+      totalReps: Math.max(...this.sequence.map(s => s.rep)),
+      currentSet: step.set,
+      totalSets: lastStep.set,
       nextPhase: nextStep?.type ?? null,
       nextPhaseDuration: nextStep?.duration ?? 0,
     }
@@ -117,6 +78,8 @@ class TimerEngine {
       phaseDuration: nextState.phaseDuration,
       currentRep: nextState.currentRep,
       totalReps: nextState.totalReps,
+      currentSet: nextState.currentSet,
+      totalSets: nextState.totalSets,
       nextPhase: nextState.nextPhase,
       nextPhaseDuration: nextState.nextPhaseDuration,
     }
@@ -127,9 +90,9 @@ class TimerEngine {
 
   // Load a workout into idle state — does not start the timer.
   // The screen should call this on mount, then wait for the user to tap.
-  load(workout: Workout): void {
+  load(workout: Workout, getReadySeconds = 0): void {
     this.stop()
-    this.sequence = this.buildSequence(workout)
+    this.sequence = buildSequence(workout, getReadySeconds)
     this.currentStepIndex = 0
 
     if (this.sequence.length === 0) return

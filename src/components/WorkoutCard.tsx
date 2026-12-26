@@ -2,6 +2,7 @@ import React from 'react'
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
 import { Workout } from '../types'
+import { workoutSeconds } from '../engine/sequence'
 import { Spacing, Radius, FontSize, FontWeight, useColors } from '../theme'
 import { t, useI18n } from '../i18n'
 
@@ -15,6 +16,12 @@ function formatDuration(seconds: number): string {
 }
 
 export function workoutSummary(workout: Workout): string {
+  const summary = setSummary(workout)
+  const sets = workout.sets ?? 1
+  return sets > 1 ? `${summary} · ${t('common.sets', { count: sets })}` : summary
+}
+
+function setSummary(workout: Workout): string {
   if (workout.intervals?.length) {
     if (workout.variationLabel) {
       return `${workout.variationLabel} · ${t('common.customSets', { count: workout.intervals.length })}`
@@ -46,20 +53,7 @@ export function workoutSummary(workout: Workout): string {
 }
 
 export function workoutTotalMinutes(workout: Workout): number {
-  if (workout.intervals?.length) {
-    const intervalTotal = workout.intervals.reduce(
-      (sum, interval) => sum + interval.workDuration + interval.restDuration,
-      0,
-    )
-    return Math.round((workout.warmupDuration + intervalTotal + workout.cooldownDuration) / 60)
-  }
-
-  const warmup   = workout.warmupDuration
-  const cooldown = workout.cooldownDuration
-  const work     = workout.workDuration * workout.reps
-  const restCount = workout.skipLastRest === false ? workout.reps : Math.max(0, workout.reps - 1)
-  const rest     = workout.restDuration * restCount
-  return Math.round((warmup + work + rest + cooldown) / 60)
+  return Math.round(workoutSeconds(workout) / 60)
 }
 
 interface Props {

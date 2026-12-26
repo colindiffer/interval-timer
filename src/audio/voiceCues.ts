@@ -5,8 +5,13 @@ import { PhaseType } from '../types'
 export const HALFWAY_MIN_DURATION = 30
 
 /** What to say when a phase starts. */
-export function phaseCueText(phase: PhaseType, rep: number, totalReps: number): string {
-  if (phase === 'work' && totalReps > 1 && rep === totalReps) return t('voice.lastRound')
+export function phaseCueText(
+  phase: PhaseType,
+  rep: number,
+  totalReps: number,
+  isLastSet: boolean,
+): string {
+  if (phase === 'work' && isLastSet && totalReps > 1 && rep === totalReps) return t('voice.lastRound')
   return t(`voice.${phase}`)
 }
 
