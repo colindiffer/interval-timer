@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react'
 import {
-  View, Text, StyleSheet, TouchableOpacity, StatusBar, AppState, AppStateStatus, Alert, Platform,
+  View, Text, StyleSheet, TouchableOpacity, StatusBar, AppState, AppStateStatus, Platform,
 } from 'react-native'
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -208,18 +208,20 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
   const workoutRef = useRef<Workout | null>(null)
   const appStateRef = useRef<AppStateStatus>(AppState.currentState)
   const liveActivityIdRef = useRef<string | null>(null)
-  const liveActivityAlertShownRef = useRef(false)
+  const liveActivityIssueReportedRef = useRef(false)
   const iosBackgroundSnapshotRef = useRef<IosBackgroundSnapshot | null>(null)
 
   useEffect(() => {
     settingsRef.current = settings
   }, [settings])
 
+  // A missing Live Activity only costs the Lock Screen tile — the workout keeps
+  // running either way, so this stays a diagnostic and never interrupts the user.
   const reportLiveActivityIssue = useCallback((title: string, message: string, error?: unknown) => {
     console.warn(title, message, error)
-    if (liveActivityAlertShownRef.current) return
-    liveActivityAlertShownRef.current = true
-    Alert.alert(title, message)
+    if (liveActivityIssueReportedRef.current) return
+    liveActivityIssueReportedRef.current = true
+    void trackEvent('live_activity_unavailable', { title, message })
   }, [])
 
   useEffect(() => {

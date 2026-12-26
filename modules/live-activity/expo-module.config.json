@@ -1,8 +1,6 @@
 {
-  "name": "LiveActivity",
-  "version": "1.0.0",
-  "platforms": ["ios"],
-  "ios": {
+  "platforms": ["apple"],
+  "apple": {
     "modules": ["LiveActivityModule"]
   }
 }

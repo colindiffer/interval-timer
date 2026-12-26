@@ -38,7 +38,9 @@ export async function trackScreen(screenName: string): Promise<void> {
 
 export async function setAnalyticsUser(user: FirebaseAuthTypes.User | null): Promise<void> {
   try {
-    await analytics().setUserId(user?.uid ?? null)
+    if (user?.uid) {
+      await analytics().setUserId(user.uid)
+    }
     await analytics().setUserProperty('auth_state', user ? 'signed_in' : 'signed_out')
   } catch (error) {
     console.warn('Analytics user update failed', error)

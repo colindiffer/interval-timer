@@ -18,8 +18,8 @@ import { Platform } from 'react-native'
 // ─────────────────────────────────────────────────────────────────────────────
 
 const WEB_CLIENT_ID = '703339875432-2cj2ekf03t8u77fknmvni8odqbf77juq.apps.googleusercontent.com'
-const ANDROID_UPLOAD_SHA1 = '8D:05:42:3D:DA:49:76:FD:36:66:62:E3:C5:B2:34:BB:E9:F7:0B:23'
-const ANDROID_UPLOAD_SHA256 = 'CC:5F:5B:3E:EB:77:AF:61:CD:44:2E:4D:45:45:8A:71:49:01:DD:93:BF:93:5C:94:AE:F3:F8:4E:F0:11:25:D6'
+const ANDROID_UPLOAD_MD5 = '7C:12:83:A2:B2:60:B1:68:76:53:43:56:66:C8:FA:76'
+const ANDROID_UPLOAD_SHA1 = 'F3:01:99:47:C5:7D:59:19:4A:1D:A2:B6:38:6A:2D:56:4E:4A:CD:09'
 
 GoogleSignin.configure({
   webClientId: WEB_CLIENT_ID,
@@ -45,7 +45,7 @@ export function getGoogleSignInErrorMessage(error: any): string {
   }
 
   if (code === '10' || code === 'DEVELOPER_ERROR') {
-    return `Android Google sign-in is misconfigured. If this app came from Play, add the Play App Signing SHA keys in Play Console > App Integrity to Firebase for com.differapps.intervaltimer, then re-download google-services.json and rebuild. If this is a locally signed release, use the upload key instead. Upload SHA-1: ${ANDROID_UPLOAD_SHA1} Upload SHA-256: ${ANDROID_UPLOAD_SHA256}`
+    return `Android Google sign-in is misconfigured. If this app came from Play, add the Play App Signing SHA keys in Play Console > App Integrity to Firebase for com.differapps.intervaltimer, then re-download google-services.json and rebuild. If this is a locally signed release, add the active upload certificate instead. Upload MD5: ${ANDROID_UPLOAD_MD5} Upload SHA-1: ${ANDROID_UPLOAD_SHA1}`
   }
 
   if (rawMessage.includes('no ID token')) {

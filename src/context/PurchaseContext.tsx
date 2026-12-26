@@ -15,6 +15,7 @@ import { Platform } from 'react-native'
 import { t } from '../i18n'
 import { gatherAdsConsent, showAdsPrivacyOptions } from '../lib/adsConsent'
 import { initializeMobileAds } from '../lib/ads'
+import { requestTrackingPermissionIfNeeded } from '../lib/tracking'
 import {
   hasRemoveAdsEntitlement,
   isRemoveAdsPurchase,
@@ -240,16 +241,35 @@ export function PurchaseProvider({ children }: { children: React.ReactNode }) {
   }, [forceAdFreeForIosScreenshots])
 
   useEffect(() => {
-    if (!hydrated || Platform.OS === 'web' || adFree) return
+    if (!hydrated || Platform.OS === 'web') return
 
     let cancelled = false
 
+    // App measurement is held back by GADDelayAppMeasurementInit, so nothing that
+    // could track the user is collected until the ads SDK is initialised below.
+    // ATT therefore has to resolve first — and after the UMP form, so the two
+    // dialogs never compete for the screen.
+    const requestTracking = async () => {
+      const status = await requestTrackingPermissionIfNeeded()
+      if (status) {
+        await trackEvent('att_permission_result', { status })
+      }
+    }
+
     const prepareAds = async () => {
+      if (adFree) {
+        await requestTracking()
+        return
+      }
+
       const consent = await gatherAdsConsent()
       if (cancelled) return
 
       setCanRequestAds(consent.canRequestAds)
       setPrivacyChoicesAvailable(consent.privacyOptionsRequired)
+
+      await requestTracking()
+      if (cancelled) return
 
       if (consent.canRequestAds) {
         await initializeMobileAds().catch(() => undefined)
