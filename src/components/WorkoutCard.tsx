@@ -18,10 +18,23 @@ function formatDuration(seconds: number): string {
 export function workoutSummary(workout: Workout): string {
   const summary = setSummary(workout)
   const sets = workout.sets ?? 1
-  return sets > 1 ? `${summary} · ${t('common.sets', { count: sets })}` : summary
+  const isIntervals = (workout.mode ?? 'intervals') === 'intervals'
+  return isIntervals && sets > 1 ? `${summary} · ${t('common.sets', { count: sets })}` : summary
 }
 
 function setSummary(workout: Workout): string {
+  if (workout.mode === 'emom') {
+    return `${t('mode.emom')} · ${formatDuration(workout.workDuration)} × ${workout.reps}`
+  }
+  if (workout.mode === 'amrap') {
+    return `${t('mode.amrap')} · ${formatDuration(workout.workDuration)}`
+  }
+  if (workout.mode === 'fortime') {
+    return workout.workDuration > 0
+      ? `${t('mode.fortime')} · ${t('summary.cap', { value: formatDuration(workout.workDuration) })}`
+      : t('mode.fortime')
+  }
+
   if (workout.intervals?.length) {
     if (workout.variationLabel) {
       return `${workout.variationLabel} · ${t('common.customSets', { count: workout.intervals.length })}`

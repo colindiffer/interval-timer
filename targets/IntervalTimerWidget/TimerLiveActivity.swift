@@ -15,6 +15,7 @@ public struct TimerActivityAttributes: ActivityAttributes {
         var totalPhases: Int
         var isPaused: Bool
         var pausedSecondsRemaining: Int  // used when isPaused == true
+        var startTime: Date?             // set for a count-up clock
     }
 }
 
@@ -62,7 +63,7 @@ struct TimerLiveActivityWidget: Widget {
                             Text(formatSeconds(context.state.pausedSecondsRemaining))
                                 .font(.system(.title, design: .monospaced, weight: .bold))
                         } else {
-                            Text(timerInterval: Date.now...context.state.endTime, countsDown: true)
+                            clockText(context.state)
                                 .font(.system(.title, design: .monospaced, weight: .bold))
                                 .multilineTextAlignment(.trailing)
                         }
@@ -92,7 +93,7 @@ struct TimerLiveActivityWidget: Widget {
                         .font(.system(.caption, design: .monospaced, weight: .semibold))
                         .frame(minWidth: 36)
                 } else {
-                    Text(timerInterval: Date.now...context.state.endTime, countsDown: true)
+                    clockText(context.state)
                         .font(.system(.caption, design: .monospaced, weight: .semibold))
                         .frame(minWidth: 36)
                 }
@@ -134,7 +135,7 @@ struct LockScreenView: View {
                     Text(formatSeconds(context.state.pausedSecondsRemaining))
                         .font(.system(.title2, design: .monospaced, weight: .bold))
                 } else {
-                    Text(timerInterval: Date.now...context.state.endTime, countsDown: true)
+                    clockText(context.state)
                         .font(.system(.title2, design: .monospaced, weight: .bold))
                         .multilineTextAlignment(.trailing)
                 }
@@ -174,6 +175,14 @@ struct PhaseProgressBar: View {
 }
 
 // MARK: - Helpers
+
+@available(iOS 16.2, *)
+private func clockText(_ state: TimerActivityAttributes.ContentState) -> Text {
+    if let start = state.startTime {
+        return Text(timerInterval: start...start.addingTimeInterval(86_400), countsDown: false)
+    }
+    return Text(timerInterval: Date.now...state.endTime, countsDown: true)
+}
 
 private func formatSeconds(_ seconds: Int) -> String {
     let s = max(0, seconds)

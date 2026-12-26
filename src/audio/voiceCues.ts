@@ -1,5 +1,5 @@
 import { t } from '../i18n'
-import { PhaseType } from '../types'
+import { PhaseType, WorkoutMode } from '../types'
 
 // Shorter work intervals get no halfway call — it would crowd the final countdown.
 export const HALFWAY_MIN_DURATION = 30
@@ -10,8 +10,10 @@ export function phaseCueText(
   rep: number,
   totalReps: number,
   isLastSet: boolean,
+  mode: WorkoutMode,
 ): string {
   if (phase === 'work' && isLastSet && totalReps > 1 && rep === totalReps) return t('voice.lastRound')
+  if (phase === 'work' && mode === 'emom') return t('voice.round', { count: rep })
   return t(`voice.${phase}`)
 }
 

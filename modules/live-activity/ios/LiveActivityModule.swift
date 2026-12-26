@@ -16,6 +16,7 @@ struct TimerActivityAttributes: ActivityAttributes {
         var totalPhases: Int
         var isPaused: Bool
         var pausedSecondsRemaining: Int
+        var startTime: Date?
     }
 }
 
@@ -144,7 +145,8 @@ public class LiveActivityModule: Module {
             phaseIndex: phaseIndex,
             totalPhases: totalPhases,
             isPaused: isPaused,
-            pausedSecondsRemaining: pausedSeconds
+            pausedSecondsRemaining: pausedSeconds,
+            startTime: (d["startTime"] as? Double).map { Date(timeIntervalSince1970: $0) }
         )
     }
 }

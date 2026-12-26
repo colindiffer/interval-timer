@@ -17,7 +17,9 @@ import { PermissionsAndroid, Platform } from 'react-native'
 import { cuePlayer } from '../audio/cuePlayer'
 import { isHalfway, phaseCueText } from '../audio/voiceCues'
 import { buzzForPhaseStart, buzzLong, buzzShort, isWorkWarningTick } from '../audio/vibrationCues'
-import { PhaseType, SoundThemeId } from '../types'
+import { PhaseType, SoundThemeId, WorkoutMode } from '../types'
+import { countsUp, formatClock, isUncapped } from './workoutModes'
+import { liveActivityState } from './liveActivityState'
 import { readAndClearNativeBackgroundCommand } from '../native/BackgroundTimerActions'
 import { endLiveActivity, updateLiveActivity } from '../../modules/live-activity'
 import { t } from '../i18n'
@@ -48,6 +50,7 @@ export interface BgTimerState {
   totalSets:   number
   workoutName: string
   elapsedTotal: number
+  resultSeconds?: number // For Time finished from the notification
 }
 
 interface TaskData {
@@ -60,6 +63,7 @@ interface TaskData {
   totalSets:   number
   workoutName: string
   elapsedTotal: number
+  mode: WorkoutMode
   audio: BgAudioConfig
   phaseColors: Partial<Record<PhaseType, string>>
 }
@@ -82,6 +86,12 @@ interface BgAudioConfig {
 const sleep = (ms: number): Promise<void> =>
   new Promise(resolve => setTimeout(resolve, ms))
 
+function phaseName(phase: PhaseType, mode: WorkoutMode): string {
+  if (phase === 'ready') return t('workout.getReady')
+  if (phase === 'work' && mode !== 'intervals') return t(`mode.${mode}`)
+  return t(`common.${phase}`)
+}
+
 function phaseLabel(phase: PhaseType): string {
   switch (phase) {
     case 'ready':    return t('workout.getReady').toUpperCase()
@@ -92,31 +102,12 @@ function phaseLabel(phase: PhaseType): string {
   }
 }
 
-function liveActivityPhaseName(phase: PhaseType): string {
-  switch (phase) {
-    case 'ready':    return t('workout.getReady')
-    case 'work':     return t('common.work')
-    case 'rest':     return t('common.rest')
-    case 'warmup':   return t('common.warmup')
-    case 'cooldown': return t('common.cooldown')
-  }
-}
-
-function liveActivityPhaseIndex(step: BgTimerState): number {
-  if (step.currentRep === 0) return 0
-  return (step.currentSet - 1) * step.totalReps + step.currentRep - 1
-}
-
-function formatCountdown(seconds: number): string {
-  const m = Math.floor(seconds / 60)
-  const s = seconds % 60
-  if (m === 0) return `${s}s`
-  return `${m}:${s.toString().padStart(2, '0')}`
-}
-
-function describeStep(phase: PhaseType, countdown: number, status: 'running' | 'paused'): string {
-  const prefix = status === 'paused' ? t('common.paused') : phaseLabel(phase)
-  return `${prefix}  ·  ${formatCountdown(countdown)}`
+function describeStep(state: BgTimerState, mode: WorkoutMode): string {
+  const prefix = state.status === 'paused' ? t('common.paused') : phaseLabel(state.currentPhase)
+  const seconds = countsUp(mode, state.currentPhase)
+    ? state.phaseDuration - state.countdown
+    : state.countdown
+  return `${prefix}  ·  ${formatClock(seconds)}`
 }
 
 async function readStorageCommand(): Promise<BgTimerCommand | null> {
@@ -171,7 +162,7 @@ const bgTimerTask = async (taskDataArguments: any): Promise<void> => {
   const {
     sequence, stepIndex: initStep, countdown: initCountdown,
     status: initStatus, totalReps, totalSets, workoutName, elapsedTotal: initElapsedTotal,
-    audio, phaseColors,
+    audio, phaseColors, mode,
   } = taskDataArguments as TaskData
 
   let stepIndex = initStep
@@ -179,6 +170,7 @@ const bgTimerTask = async (taskDataArguments: any): Promise<void> => {
   let status = initStatus
   let elapsedTotal = initElapsedTotal
   let liveActivityId = await readLiveActivityId()
+  let resultSeconds: number | undefined
 
   const makeState = (nextStatus: BgTimerState['status']): BgTimerState => {
     const safeIndex = Math.min(stepIndex, sequence.length - 1)
@@ -200,6 +192,7 @@ const bgTimerTask = async (taskDataArguments: any): Promise<void> => {
       totalSets,
       workoutName,
       elapsedTotal,
+      resultSeconds,
     }
   }
 
@@ -210,15 +203,19 @@ const bgTimerTask = async (taskDataArguments: any): Promise<void> => {
     const phaseColor = phaseColors?.[colorKey] ?? '#3B82F6'
 
     try {
-      await updateLiveActivity(liveActivityId, {
-        phaseName: liveActivityPhaseName(state.currentPhase),
-        phaseColorHex: phaseColor,
-        endTime: (Date.now() + Math.max(state.countdown, 1) * 1000) / 1000,
-        phaseIndex: liveActivityPhaseIndex(state),
-        totalPhases: state.totalReps * state.totalSets || 1,
+      await updateLiveActivity(liveActivityId, liveActivityState({
+        mode,
+        phase: state.currentPhase,
+        phaseName: phaseName(state.currentPhase, mode),
+        colorHex: phaseColor,
+        countdown: state.countdown,
+        phaseDuration: state.phaseDuration,
+        currentRep: state.currentRep,
+        totalReps: state.totalReps,
+        currentSet: state.currentSet,
+        totalSets: state.totalSets,
         isPaused: state.status === 'paused',
-        pausedSecondsRemaining: state.status === 'paused' ? state.countdown : 0,
-      })
+      }))
     } catch {
       liveActivityId = null
       await persistLiveActivityId(null)
@@ -231,8 +228,8 @@ const bgTimerTask = async (taskDataArguments: any): Promise<void> => {
     await syncLiveActivity(state)
     await BackgroundService.updateNotification({
       taskTitle: workoutName,
-      taskDesc: describeStep(state.currentPhase, state.countdown, status),
-      progressBar: {
+      taskDesc: describeStep(state, mode),
+      progressBar: isUncapped(mode, state.phaseDuration) ? undefined : {
         max:           state.phaseDuration,
         value:         state.phaseDuration - state.countdown,
         indeterminate: false,
@@ -278,7 +275,7 @@ const bgTimerTask = async (taskDataArguments: any): Promise<void> => {
     }
 
     if (audio.voiceCues) {
-      await cuePlayer.speak(phaseCueText(type, rep, totalReps, set === totalSets))
+      await cuePlayer.speak(phaseCueText(type, rep, totalReps, set === totalSets, mode))
     }
   }
 
@@ -309,6 +306,7 @@ const bgTimerTask = async (taskDataArguments: any): Promise<void> => {
       totalSets,
       workoutName,
       elapsedTotal,
+      resultSeconds,
     }
 
     await AsyncStorage.setItem(BG_STATE_KEY, JSON.stringify(completeState))
@@ -358,8 +356,11 @@ const bgTimerTask = async (taskDataArguments: any): Promise<void> => {
         status = 'running'
         await persist()
         return 'continue'
-      case 'skip':
+      case 'skip': {
+        const step = sequence[stepIndex]
+        if (countsUp(mode, step.type)) resultSeconds = step.duration - countdown
         return moveToNextStep()
+      }
     }
   }
 
@@ -425,11 +426,13 @@ export async function startBackgroundTimer(data: TaskData): Promise<void> {
   await BackgroundService.start(bgTimerTask, {
     taskName:  'Flash Interval Timer Workout',
     taskTitle: data.workoutName,
-    taskDesc:  `${phaseLabel(step.type)}  ·  ${formatCountdown(data.countdown)}`,
+    taskDesc:  `${phaseLabel(step.type)}  ·  ${formatClock(
+      countsUp(data.mode, step.type) ? step.duration - data.countdown : data.countdown,
+    )}`,
     taskIcon:  { name: 'ic_launcher', type: 'mipmap' },
     color:     '#3B82F6',
     parameters: data,
-    progressBar: {
+    progressBar: isUncapped(data.mode, step.duration) ? undefined : {
       max:           step.duration,
       value:         step.duration - data.countdown,
       indeterminate: false,

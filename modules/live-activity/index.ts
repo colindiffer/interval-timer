@@ -8,6 +8,8 @@ export interface LiveActivityState {
   totalPhases: number
   isPaused: boolean
   pausedSecondsRemaining: number
+  // Set for a count-up clock; the widget then ignores endTime.
+  startTime?: number       // Unix timestamp in seconds
 }
 
 export interface StartActivityOptions {

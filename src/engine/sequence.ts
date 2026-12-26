@@ -1,4 +1,5 @@
 import type { PhaseType, Workout } from '../types'
+import { getWorkoutMode, UNCAPPED_SECONDS } from './workoutModes'
 
 export interface PhaseStep {
   type: PhaseType
@@ -8,18 +9,22 @@ export interface PhaseStep {
 }
 
 /**
- * Flattens a workout into the steps the timer runs through.
+ * Flattens a workout into the steps the timer runs through, for every mode.
+ * Sets and rests only apply to intervals.
  * `getReadySeconds` adds a lead-in, but only when there is no warm-up to serve as one.
  */
 export function buildSequence(workout: Workout, getReadySeconds = 0): PhaseStep[] {
   const steps: PhaseStep[] = []
-  const rounds = workout.intervals?.length
+  const mode = getWorkoutMode(workout)
+  const isIntervals = mode === 'intervals'
+  const isOpenBlock = mode === 'amrap' || mode === 'fortime'
+  const rounds = isIntervals && workout.intervals?.length
     ? workout.intervals
-    : Array.from({ length: workout.reps }, () => ({
-        workDuration: workout.workDuration,
-        restDuration: workout.restDuration,
+    : Array.from({ length: isOpenBlock ? 1 : workout.reps }, () => ({
+        workDuration: isOpenBlock && workout.workDuration <= 0 ? UNCAPPED_SECONDS : workout.workDuration,
+        restDuration: isIntervals ? workout.restDuration : 0,
       }))
-  const sets = Math.max(1, workout.sets ?? 1)
+  const sets = isIntervals ? Math.max(1, workout.sets ?? 1) : 1
   const skipLastRest = workout.skipLastRest !== false
 
   if (workout.warmupDuration > 0) {
@@ -52,7 +57,10 @@ export function buildSequence(workout: Workout, getReadySeconds = 0): PhaseStep[
   return steps
 }
 
-/** Length of the workout itself, without any get-ready lead-in. */
+/** Length of the workout itself, without any get-ready lead-in or uncapped block. */
 export function workoutSeconds(workout: Workout): number {
-  return buildSequence(workout).reduce((sum, step) => sum + step.duration, 0)
+  return buildSequence(workout).reduce(
+    (sum, step) => sum + (step.duration >= UNCAPPED_SECONDS ? 0 : step.duration),
+    0,
+  )
 }

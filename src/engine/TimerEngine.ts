@@ -1,5 +1,6 @@
 import { PhaseType, TimerState, Workout } from '../types'
 import { buildSequence, PhaseStep } from './sequence'
+import { getWorkoutMode } from './workoutModes'
 
 type TickListener = (state: TimerState) => void
 type PhaseChangeListener = (phase: PhaseType, next: PhaseType | null, nextDuration: number) => void
@@ -32,6 +33,7 @@ class TimerEngine {
       nextPhaseDuration: 0,
       workoutId: '',
       workoutName: '',
+      mode: 'intervals',
     }
   }
 
@@ -103,6 +105,7 @@ class TimerEngine {
       elapsedTotal: 0,
       workoutId: workout.id,
       workoutName: workout.name,
+      mode: getWorkoutMode(workout),
     }
 
     this.emitTick()

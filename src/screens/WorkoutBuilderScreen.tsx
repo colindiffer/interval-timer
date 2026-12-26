@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, TextInput,
   TouchableOpacity, Modal, FlatList, Switch,
@@ -7,7 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { NativeStackScreenProps } from '@react-navigation/native-stack'
 
 import { RootStackParamList } from '../navigation/types'
-import { Workout, WorkoutInterval, SoundThemeId } from '../types'
+import { Workout, WorkoutInterval, WorkoutMode } from '../types'
+import { getWorkoutMode } from '../engine/workoutModes'
 import { getWorkouts, saveWorkout, generateId } from '../data/storage'
 import { saveWorkoutToCloud } from '../data/syncService'
 import { Spacing, Radius, FontSize, FontWeight, useColors, PHASE_COLOR_OPTIONS } from '../theme'
@@ -60,8 +61,15 @@ function totalMinutes(form: Partial<Workout>, advancedEnabled: boolean): number 
   }) / 60)
 }
 
-function roundToFive(seconds: number): number {
-  return Math.max(5, Math.round(seconds / 5) * 5)
+const MODES: WorkoutMode[] = ['intervals', 'emom', 'amrap', 'fortime']
+
+type Timing = Pick<Workout, 'workDuration' | 'restDuration' | 'reps' | 'intervals'>
+
+const MODE_DEFAULTS: Record<WorkoutMode, Timing> = {
+  intervals: { workDuration: 120, restDuration: 60, reps: 8 },
+  emom:      { workDuration: 60,  restDuration: 0,  reps: 10 },
+  amrap:     { workDuration: 720, restDuration: 0,  reps: 1 },
+  fortime:   { workDuration: 1200, restDuration: 0, reps: 1 }, // workDuration is the cap
 }
 
 
@@ -74,7 +82,7 @@ interface TimePickerProps {
   onConfirm: (seconds: number) => void
 }
 
-const MINUTE_OPTIONS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30]
+const MINUTE_OPTIONS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 35, 40, 45, 60]
 const SECOND_OPTIONS = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]
 
 function TimePicker({ visible, label, value, allowOff, onClose, onConfirm }: TimePickerProps) {
@@ -191,6 +199,11 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
   const [advancedEnabled, setAdvancedEnabled] = useState(false)
   const [picker, setPicker] = useState<{ field: PickerField }>({ field: null })
 
+  // Timings of the modes not on screen, so switching back loses nothing.
+  const drafts = useRef<Partial<Record<WorkoutMode, Partial<Timing>>>>({})
+  const mode = getWorkoutMode(form)
+  const isIntervals = mode === 'intervals'
+
   useEffect(() => {
     const load = async () => {
       const all = await getWorkouts()
@@ -275,6 +288,15 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
     })
   }
 
+  const selectMode = (next: WorkoutMode) => {
+    if (next === mode) return
+    const { workDuration, restDuration, reps, intervals } = form
+    drafts.current[mode] = { workDuration, restDuration, reps, intervals: advancedEnabled ? intervals : undefined }
+    const timing = { ...MODE_DEFAULTS[next], intervals: undefined, ...drafts.current[next] }
+    set({ ...timing, mode: next })
+    setAdvancedEnabled(Boolean(timing.intervals?.length))
+  }
+
   const handleSave = useCallback(async (andStart = false) => {
     if (!form.name?.trim()) {
       setNameError(true)
@@ -304,11 +326,24 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
       createdAt: isEditingExisting ? (form.createdAt ?? Date.now()) : Date.now(),
     }
 
+    if (!isIntervals) {
+      const duration = form.workDuration ?? 0
+      workout.mode = mode
+      // Only For Time may have no duration: that means no cap.
+      workout.workDuration = mode === 'fortime' ? duration : Math.max(5, duration)
+      workout.restDuration = 0
+      workout.sets = undefined
+      workout.setRestDuration = undefined
+      workout.reps = mode === 'emom' ? (form.reps ?? 1) : 1
+      workout.intervals = undefined
+      workout.variationLabel = undefined
+    }
+
     await saveWorkout(workout)
     if (user) saveWorkoutToCloud(user.uid, workout).catch(console.error)
     await trackEvent(andStart ? 'workout_saved_start' : 'workout_saved', {
       ...workoutAnalyticsParams(workout),
-      mode: isEditingExisting ? 'edit' : 'create',
+      edit_mode: isEditingExisting ? 'edit' : 'create',
       source: andStart ? 'builder_start' : 'builder_save',
     })
 
@@ -356,7 +391,11 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
   const pickerLabel = (() => {
     const field = picker.field
     if (!field) return ''
-    if (field === 'workDuration') return t('builder.workInterval')
+    if (field === 'workDuration') {
+      if (mode === 'emom') return t('builder.every')
+      if (mode === 'amrap' || mode === 'fortime') return t('builder.timeCap')
+      return t('builder.workInterval')
+    }
     if (field === 'restDuration') return t('builder.restInterval')
     if (field === 'setRestDuration') return t('builder.setBreak')
     if (field === 'warmupDuration') return t('builder.warmup')
@@ -373,10 +412,17 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
     return field === 'warmupDuration'
       || field === 'cooldownDuration'
       || field === 'restDuration'
+      || (field === 'workDuration' && mode === 'fortime')
       || (typeof field === 'object' && field.type === 'intervalRest')
   })()
 
-  const total = totalMinutes(form, advancedEnabled)
+  const total = isIntervals
+    ? totalMinutes(form, advancedEnabled)
+    : Math.round((
+      (form.warmupDuration ?? 0)
+      + (form.workDuration ?? 0) * (mode === 'emom' ? (form.reps ?? 1) : 1)
+      + (form.cooldownDuration ?? 0)
+    ) / 60)
   const previewIntervals = getIntervals(form, advancedEnabled)
 
   return (
@@ -404,65 +450,100 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
           selectTextOnFocus
         />
 
-        <Text style={styles.label}>{t('builder.workIntervalLabel')}</Text>
+        <Text style={styles.label}>{t('builder.mode')}</Text>
+        <View style={styles.soundPills}>
+          {MODES.map(item => {
+            const active = item === mode
+            return (
+              <TouchableOpacity
+                key={item}
+                style={[styles.soundPill, active && styles.soundPillActive]}
+                onPress={() => selectMode(item)}
+                activeOpacity={0.7}
+                accessibilityState={{ selected: active }}
+              >
+                <Text style={[styles.soundPillText, active && styles.soundPillTextActive]}>{t(`mode.${item}`)}</Text>
+              </TouchableOpacity>
+            )
+          })}
+        </View>
+        <Text style={styles.helperText}>{t(`builder.modeHelp.${mode}`)}</Text>
+
+        <Text style={styles.label}>
+          {mode === 'emom'
+            ? t('builder.everyLabel')
+            : isIntervals ? t('builder.workIntervalLabel') : t('builder.timeCapLabel')}
+        </Text>
         <TouchableOpacity style={styles.timeRow} onPress={() => openPicker('workDuration')}>
           <Text style={styles.timeValue}>{formatTime(form.workDuration ?? 0)}</Text>
           <Text style={styles.timeChevron}>›</Text>
         </TouchableOpacity>
 
-        <Text style={styles.label}>{t('builder.restIntervalLabel')}</Text>
-        <TouchableOpacity style={styles.timeRow} onPress={() => openPicker('restDuration')}>
-          <Text style={styles.timeValue}>{formatTime(form.restDuration ?? 0)}</Text>
-          <Text style={styles.timeChevron}>›</Text>
-        </TouchableOpacity>
-
-        <Text style={styles.label}>{t('builder.repeats')}</Text>
-        <View style={styles.repRow}>
-          <TouchableOpacity
-            style={styles.repBtn}
-            onPress={() => set({ reps: Math.max(1, (form.reps ?? 1) - 1) })}
-            disabled={advancedEnabled}
-          >
-            <Text style={[styles.repBtnText, advancedEnabled && styles.repBtnDisabled]}>−</Text>
-          </TouchableOpacity>
-          <Text style={styles.repValue}>{advancedEnabled ? previewIntervals.length : (form.reps ?? 1)}</Text>
-          <TouchableOpacity
-            style={styles.repBtn}
-            onPress={() => set({ reps: Math.min(99, (form.reps ?? 1) + 1) })}
-            disabled={advancedEnabled}
-          >
-            <Text style={[styles.repBtnText, advancedEnabled && styles.repBtnDisabled]}>+</Text>
-          </TouchableOpacity>
-        </View>
-        {advancedEnabled ? (
-          <Text style={styles.helperText}>{t('builder.advancedRepsHelp')}</Text>
-        ) : null}
-
-        <Text style={styles.label}>{t('builder.sets')}</Text>
-        <View style={styles.repRow}>
-          <TouchableOpacity
-            style={styles.repBtn}
-            onPress={() => set({ sets: Math.max(1, (form.sets ?? 1) - 1) })}
-          >
-            <Text style={styles.repBtnText}>−</Text>
-          </TouchableOpacity>
-          <Text style={styles.repValue}>{form.sets ?? 1}</Text>
-          <TouchableOpacity
-            style={styles.repBtn}
-            onPress={() => set({ sets: Math.min(20, (form.sets ?? 1) + 1) })}
-          >
-            <Text style={styles.repBtnText}>+</Text>
-          </TouchableOpacity>
-        </View>
-        <Text style={styles.helperText}>{t('builder.setsHelp')}</Text>
-
-        {(form.sets ?? 1) > 1 ? (
+        {isIntervals ? (
           <>
-            <Text style={styles.label}>{t('builder.setBreakLabel')}</Text>
-            <TouchableOpacity style={styles.timeRow} onPress={() => openPicker('setRestDuration')}>
-              <Text style={styles.timeValue}>{formatTime(form.setRestDuration ?? DEFAULT.setRestDuration!)}</Text>
+            <Text style={styles.label}>{t('builder.restIntervalLabel')}</Text>
+            <TouchableOpacity style={styles.timeRow} onPress={() => openPicker('restDuration')}>
+              <Text style={styles.timeValue}>{formatTime(form.restDuration ?? 0)}</Text>
               <Text style={styles.timeChevron}>›</Text>
             </TouchableOpacity>
+          </>
+        ) : null}
+
+        {isIntervals || mode === 'emom' ? (
+          <>
+            <Text style={styles.label}>{t(isIntervals ? 'builder.repeats' : 'builder.rounds')}</Text>
+            <View style={styles.repRow}>
+              <TouchableOpacity
+                style={styles.repBtn}
+                onPress={() => set({ reps: Math.max(1, (form.reps ?? 1) - 1) })}
+                disabled={advancedEnabled}
+              >
+                <Text style={[styles.repBtnText, advancedEnabled && styles.repBtnDisabled]}>−</Text>
+              </TouchableOpacity>
+              <Text style={styles.repValue}>{advancedEnabled ? previewIntervals.length : (form.reps ?? 1)}</Text>
+              <TouchableOpacity
+                style={styles.repBtn}
+                onPress={() => set({ reps: Math.min(99, (form.reps ?? 1) + 1) })}
+                disabled={advancedEnabled}
+              >
+                <Text style={[styles.repBtnText, advancedEnabled && styles.repBtnDisabled]}>+</Text>
+              </TouchableOpacity>
+            </View>
+            {advancedEnabled ? (
+              <Text style={styles.helperText}>{t('builder.advancedRepsHelp')}</Text>
+            ) : null}
+          </>
+        ) : null}
+
+        {isIntervals ? (
+          <>
+          <Text style={styles.label}>{t('builder.sets')}</Text>
+          <View style={styles.repRow}>
+            <TouchableOpacity
+              style={styles.repBtn}
+              onPress={() => set({ sets: Math.max(1, (form.sets ?? 1) - 1) })}
+            >
+              <Text style={styles.repBtnText}>−</Text>
+            </TouchableOpacity>
+            <Text style={styles.repValue}>{form.sets ?? 1}</Text>
+            <TouchableOpacity
+              style={styles.repBtn}
+              onPress={() => set({ sets: Math.min(20, (form.sets ?? 1) + 1) })}
+            >
+              <Text style={styles.repBtnText}>+</Text>
+            </TouchableOpacity>
+          </View>
+          <Text style={styles.helperText}>{t('builder.setsHelp')}</Text>
+
+          {(form.sets ?? 1) > 1 ? (
+            <>
+              <Text style={styles.label}>{t('builder.setBreakLabel')}</Text>
+              <TouchableOpacity style={styles.timeRow} onPress={() => openPicker('setRestDuration')}>
+                <Text style={styles.timeValue}>{formatTime(form.setRestDuration ?? DEFAULT.setRestDuration!)}</Text>
+                <Text style={styles.timeChevron}>›</Text>
+              </TouchableOpacity>
+            </>
+          ) : null}
           </>
         ) : null}
 
@@ -478,6 +559,8 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
           <Text style={styles.timeChevron}>›</Text>
         </TouchableOpacity>
 
+        {isIntervals ? (
+        <>
         <Text style={styles.label}>{t('builder.restOptions')}</Text>
         <View style={styles.advancedCard}>
           <View style={styles.advancedHeader}>
@@ -623,13 +706,21 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
             </View>
           ) : null}
         </View>
+        </>
+        ) : null}
 
         <View style={styles.preview}>
           <Text style={styles.previewTitle}>{t('builder.preview')}</Text>
           <Text style={styles.previewLine}>
             {t('builder.warmupPreview', { value: form.warmupDuration ? formatTime(form.warmupDuration) : '—' })}
           </Text>
-          {advancedEnabled ? (
+          {!isIntervals ? (
+            <Text style={styles.previewLine}>
+              {mode === 'emom'
+                ? t('builder.emomPreview', { every: formatTime(form.workDuration ?? 0), count: form.reps ?? 1 })
+                : `${t(`mode.${mode}`)}: ${form.workDuration ? formatTime(form.workDuration) : t('builder.noCap')}`}
+            </Text>
+          ) : advancedEnabled ? (
             <>
               <Text style={styles.previewLine}>{t('builder.customSetsPreview', { count: previewIntervals.length })}</Text>
               <Text style={styles.previewLine}>
@@ -663,7 +754,9 @@ export default function WorkoutBuilderScreen({ route, navigation }: Props) {
           {form.cooldownDuration ? (
             <Text style={styles.previewLine}>{t('builder.cooldownPreview', { value: formatTime(form.cooldownDuration) })}</Text>
           ) : null}
-          <Text style={[styles.previewLine, styles.previewTotal]}>{t('builder.totalPreview', { total })}</Text>
+          {mode === 'fortime' && !form.workDuration ? null : (
+            <Text style={[styles.previewLine, styles.previewTotal]}>{t('builder.totalPreview', { total })}</Text>
+          )}
         </View>
 
         <TouchableOpacity style={styles.startBtn} onPress={() => handleSave(true)}>

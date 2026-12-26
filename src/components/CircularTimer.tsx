@@ -4,6 +4,7 @@ import Svg, { Circle } from 'react-native-svg'
 import { PhaseColorKey, TimerState } from '../types'
 import { DEFAULT_PHASE_COLORS, FontSize, FontWeight, useColors } from '../theme'
 import { phaseColor as colorForPhase } from '../theme/colors'
+import { countsUp, formatClock, isUncapped } from '../engine/workoutModes'
 import { t } from '../i18n'
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window')
@@ -21,26 +22,26 @@ const PHASE_LABELS: Record<string, string> = {
   cooldown: 'COOL DOWN',
 }
 
-function formatCountdown(seconds: number): string {
-  const s = Math.ceil(seconds)
-  const m = Math.floor(s / 60)
-  const rem = s % 60
-  return `${m}:${rem.toString().padStart(2, '0')}`
-}
-
 interface Props {
   state: TimerState
   onPress: () => void
   phaseColors?: Record<PhaseColorKey, string>
+  rounds?: number // AMRAP count
 }
 
-export default function CircularTimer({ state, onPress, phaseColors = DEFAULT_PHASE_COLORS }: Props) {
+export default function CircularTimer({ state, onPress, phaseColors = DEFAULT_PHASE_COLORS, rounds = 0 }: Props) {
   const C = useColors()
   const styles = createStyles(C)
   const isIdle   = state.status === 'idle'
   const isPaused = state.status === 'paused'
 
-  const progress = state.phaseDuration > 0
+  const isModeBlock = state.mode !== 'intervals' && state.currentPhase === 'work'
+  const isCounting  = state.mode === 'amrap' && state.currentPhase === 'work'
+  const clock = countsUp(state.mode, state.currentPhase)
+    ? state.phaseDuration - state.countdown
+    : state.countdown
+  // With no cap there is nothing to deplete towards, so the ring stays full.
+  const progress = state.phaseDuration > 0 && !isUncapped(state.mode, state.phaseDuration)
     ? Math.max(0, Math.min(1, state.countdown / state.phaseDuration))
     : 1
 
@@ -96,11 +97,13 @@ export default function CircularTimer({ state, onPress, phaseColors = DEFAULT_PH
           <Text style={[styles.phaseLabel, { color: phaseColor }]}>
             {state.currentPhase === 'ready'
               ? t('workout.getReady').toUpperCase()
+              : isModeBlock
+              ? t(`mode.${state.mode}`).toUpperCase()
               : PHASE_LABELS[state.currentPhase] ?? state.currentPhase.toUpperCase()}
           </Text>
 
           <Text style={styles.countdown}>
-            {formatCountdown(state.countdown)}
+            {formatClock(clock)}
           </Text>
 
           {state.totalSets > 1 ? (
@@ -109,7 +112,14 @@ export default function CircularTimer({ state, onPress, phaseColors = DEFAULT_PH
             </Text>
           ) : null}
 
-          {state.totalReps > 1 ? (
+          {isCounting ? (
+            <>
+              <Text style={styles.repLabel}>{t('workout.roundCount', { count: rounds })}</Text>
+              {state.status === 'running' ? (
+                <Text style={[styles.statusHint, { color: phaseColor }]}>{t('workout.tapToCount')}</Text>
+              ) : null}
+            </>
+          ) : state.totalReps > 1 ? (
             <Text style={styles.repLabel}>
               {state.currentRep} / {state.totalReps}
             </Text>
