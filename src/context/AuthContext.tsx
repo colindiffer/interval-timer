@@ -13,6 +13,7 @@ import {
   createAccountWithEmail,
   sendPasswordReset,
   signOut as authSignOut,
+  assertRecentSignIn,
   deleteCurrentUser,
   isAppleAuthAvailable,
 } from '../auth/authService'
@@ -128,6 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const uid = auth().currentUser?.uid
     if (!uid) throw new Error('No signed-in user found.')
 
+    await assertRecentSignIn()
     await deleteAccountData(uid)
     await deleteCurrentUser()
     await clearLocalAccountData()

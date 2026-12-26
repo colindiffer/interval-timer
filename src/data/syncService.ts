@@ -1,7 +1,7 @@
 import firestore from '@react-native-firebase/firestore'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Workout } from '../types'
-import { getUserWorkouts, saveWorkout } from './storage'
+import { clearUserData, getUserWorkouts, saveWorkout } from './storage'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -102,4 +102,28 @@ export async function syncOnSignIn(userId: string): Promise<void> {
 
   const toDownload = cloudWorkouts.filter(w => !localIds.has(w.id))
   await Promise.all(toDownload.map(w => saveWorkout(w)))
+}
+
+// ─── Delete account ───────────────────────────────────────────────────────────
+
+const MAX_BATCH_WRITES = 500
+
+/** Removes everything this app stores in Firestore for the user. */
+export async function deleteAccountData(userId: string): Promise<void> {
+  // Read from the server: an offline cache could miss workouts and orphan them.
+  const snap = await workoutsCol(userId).get({ source: 'server' })
+
+  for (let i = 0; i < snap.docs.length; i += MAX_BATCH_WRITES) {
+    const batch = firestore().batch()
+    snap.docs.slice(i, i + MAX_BATCH_WRITES).forEach(d => batch.delete(d.ref))
+    await batch.commit()
+  }
+
+  // The app never writes the parent document, and rules may not allow deleting it.
+  await firestore().collection('users').doc(userId).delete().catch(() => undefined)
+}
+
+/** Removes the account's workouts from this device. App settings are kept. */
+export async function clearLocalAccountData(): Promise<void> {
+  await clearUserData({ preserveSettings: true })
 }

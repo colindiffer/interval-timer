@@ -146,3 +146,39 @@ export async function signOut(): Promise<void> {
     // Google was not the sign-in provider — safe to ignore
   }
 }
+
+// ─── Delete account ───────────────────────────────────────────────────────────
+
+// Firebase only deletes a user who signed in within about the last 5 minutes.
+// Stay under that so the window can't close while cloud data is being removed.
+const RECENT_SIGN_IN_MS = 4 * 60 * 1000
+
+/**
+ * Throws `auth/requires-recent-login` if Firebase would refuse to delete the user.
+ * Call before destroying any data, so a refusal leaves the account untouched.
+ */
+export async function assertRecentSignIn(): Promise<void> {
+  const user = auth().currentUser
+  if (!user) throw new Error('No signed-in user found.')
+
+  // A forced refresh stamps issuedAtTime with the server's "now", so the
+  // device clock doesn't matter.
+  const { authTime, issuedAtTime } = await user.getIdTokenResult(true)
+  if (Date.parse(issuedAtTime) - Date.parse(authTime) > RECENT_SIGN_IN_MS) {
+    throw Object.assign(new Error('Recent login required.'), { code: 'auth/requires-recent-login' })
+  }
+}
+
+export async function deleteCurrentUser(): Promise<void> {
+  const user = auth().currentUser
+  if (!user) throw new Error('No signed-in user found.')
+
+  await user.delete()
+
+  try {
+    await GoogleSignin.revokeAccess()
+    await GoogleSignin.signOut()
+  } catch {
+    // Google was not the sign-in provider — safe to ignore
+  }
+}

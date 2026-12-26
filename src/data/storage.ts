@@ -177,3 +177,18 @@ export async function saveSettings(settings: Partial<AppSettings>): Promise<void
   const current = await getSettings()
   await AsyncStorage.setItem(KEYS.settings, JSON.stringify({ ...current, ...settings }))
 }
+
+export async function clearUserData(options: { preserveSettings?: boolean } = {}): Promise<void> {
+  const keysToRemove = [
+    KEYS.workouts,
+    KEYS.history,
+    KEYS.favourites,
+    KEYS.lastWorkout,
+  ]
+
+  if (!options.preserveSettings) {
+    keysToRemove.push(KEYS.settings)
+  }
+
+  await AsyncStorage.multiRemove(keysToRemove)
+}
