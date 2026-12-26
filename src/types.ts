@@ -3,6 +3,7 @@ export type PhaseColorKey = PhaseType | 'complete'
 export type SoundThemeId = 'beep' | 'bell' | 'gong' | 'whistle'
 export type SupportedLocale = 'en' | 'es' | 'fr' | 'de' | 'pt-BR' | 'ja'
 export type LocalePreference = SupportedLocale | 'system'
+export type WorkoutMode = 'intervals' | 'emom' | 'amrap' | 'fortime'
 
 export interface WorkoutInterval {
   workDuration: number
@@ -12,6 +13,7 @@ export interface WorkoutInterval {
 export interface Workout {
   id: string
   name: string
+  mode?: WorkoutMode       // absent = 'intervals'
   warmupDuration: number   // seconds, 0 = disabled
   workDuration: number     // seconds
   restDuration: number     // seconds
@@ -40,6 +42,7 @@ export interface TimerState {
   nextPhaseDuration: number
   workoutId: string
   workoutName: string
+  mode: WorkoutMode
 }
 
 export interface HistoryEntry {
@@ -49,6 +52,9 @@ export interface HistoryEntry {
   timestamp: number        // unix ms
   completed: boolean
   durationSeconds: number
+  mode?: WorkoutMode
+  rounds?: number          // AMRAP rounds counted
+  resultSeconds?: number   // For Time finish time; absent if the cap ran out
 }
 
 export interface AppSettings {

@@ -14,6 +14,7 @@ import { getHistory, getWorkouts } from '../data/storage'
 import InlineAdCard from '../components/InlineAdCard'
 import { Spacing, FontSize, FontWeight, Radius, useColors } from '../theme'
 import { formatLocalizedDate, t, useI18n } from '../i18n'
+import { formatClock } from '../engine/workoutModes'
 import { trackEvent } from '../lib/analytics'
 
 interface Stats {
@@ -88,6 +89,14 @@ function formatDuration(seconds: number): string {
   const s = seconds % 60
   if (m === 0) return t('common.secondsShort', { count: s })
   return t('common.minutesShort', { count: m })
+}
+
+/** The score of an AMRAP or For Time session. */
+function formatScore(entry: HistoryEntry): string | null {
+  if (entry.mode === 'amrap') return t('workout.roundCount', { count: entry.rounds ?? 0 })
+  if (entry.mode !== 'fortime') return null
+  if (entry.resultSeconds !== undefined) return formatClock(entry.resultSeconds)
+  return entry.completed ? t('workout.capReached') : null
 }
 
 export default function HistoryScreen({ navigation }: Props) {
@@ -204,6 +213,7 @@ export default function HistoryScreen({ navigation }: Props) {
                     <Text style={styles.rowName} numberOfLines={1}>{entry.workoutName}</Text>
                     <Text style={styles.rowMeta}>
                       {formatDate(entry.timestamp)} · {formatDuration(entry.durationSeconds)}
+                      {formatScore(entry) ? ` · ${formatScore(entry)}` : ''}
                       {!entry.completed ? ` · ${t('history.stoppedEarly')}` : ''}
                     </Text>
                   </View>

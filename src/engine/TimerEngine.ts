@@ -1,10 +1,5 @@
 import { PhaseType, TimerState, Workout } from '../types'
-
-interface PhaseStep {
-  type: PhaseType
-  duration: number // seconds
-  rep: number      // which rep this belongs to (1-based), 0 for warmup/cooldown
-}
+import { buildSequence, getWorkoutMode, PhaseStep } from './workoutModes'
 
 type TickListener = (state: TimerState) => void
 type PhaseChangeListener = (phase: PhaseType, next: PhaseType | null, nextDuration: number) => void
@@ -35,42 +30,8 @@ class TimerEngine {
       nextPhaseDuration: 0,
       workoutId: '',
       workoutName: '',
+      mode: 'intervals',
     }
-  }
-
-  private buildSequence(workout: Workout): PhaseStep[] {
-    const steps: PhaseStep[] = []
-    const intervals = workout.intervals?.length ? workout.intervals : null
-    const skipLastRest = workout.skipLastRest !== false
-
-    if (workout.warmupDuration > 0) {
-      steps.push({ type: 'warmup', duration: workout.warmupDuration, rep: 0 })
-    }
-
-    if (intervals) {
-      intervals.forEach((interval, index) => {
-        const rep = index + 1
-        steps.push({ type: 'work', duration: interval.workDuration, rep })
-        const shouldAddRest = index < intervals.length - 1 || !skipLastRest
-        if (shouldAddRest && interval.restDuration > 0) {
-          steps.push({ type: 'rest', duration: interval.restDuration, rep })
-        }
-      })
-    } else {
-      for (let i = 1; i <= workout.reps; i++) {
-        steps.push({ type: 'work', duration: workout.workDuration, rep: i })
-        const shouldAddRest = i < workout.reps || !skipLastRest
-        if (shouldAddRest && workout.restDuration > 0) {
-          steps.push({ type: 'rest', duration: workout.restDuration, rep: i })
-        }
-      }
-    }
-
-    if (workout.cooldownDuration > 0) {
-      steps.push({ type: 'cooldown', duration: workout.cooldownDuration, rep: 0 })
-    }
-
-    return steps
   }
 
   private stateFromStep(stepIndex: number): TimerState {
@@ -129,7 +90,7 @@ class TimerEngine {
   // The screen should call this on mount, then wait for the user to tap.
   load(workout: Workout): void {
     this.stop()
-    this.sequence = this.buildSequence(workout)
+    this.sequence = buildSequence(workout)
     this.currentStepIndex = 0
 
     if (this.sequence.length === 0) return
@@ -140,6 +101,7 @@ class TimerEngine {
       elapsedTotal: 0,
       workoutId: workout.id,
       workoutName: workout.name,
+      mode: getWorkoutMode(workout),
     }
 
     this.emitTick()

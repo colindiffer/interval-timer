@@ -53,6 +53,7 @@ export function workoutAnalyticsParams(workout: Workout) {
     workout_name: workout.name,
     is_preset: workout.isPreset,
     reps: workout.reps,
+    mode: workout.mode ?? 'intervals',
     has_custom_intervals: Boolean(workout.intervals?.length),
     skip_last_rest: workout.skipLastRest !== false,
     warmup_seconds: workout.warmupDuration,

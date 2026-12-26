@@ -8,8 +8,11 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack'
 import Svg, { Path } from 'react-native-svg'
 
 import { RootStackParamList } from '../navigation/types'
-import { AppSettings, TimerState, Workout } from '../types'
+import { AppSettings, TimerState, Workout, WorkoutMode } from '../types'
 import { timerEngine } from '../engine/TimerEngine'
+import { buildSequence, countsUp, formatClock, isUncapped } from '../engine/workoutModes'
+import { liveActivityState } from '../engine/liveActivityState'
+import * as Haptics from 'expo-haptics'
 import {
   getWorkouts, getFavourites, toggleFavourite,
   addHistoryEntry, setLastWorkoutId, generateId, getSettings, DEFAULT_SETTINGS,
@@ -33,6 +36,8 @@ import { trackEvent, workoutAnalyticsParams } from '../lib/analytics'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ActiveWorkout'>
 
+// Taps closer together than this are a bounce, not another round.
+const ROUND_TAP_DEBOUNCE_MS = 700
 const REST_EXTENSION_SECONDS = 10
 
 function formatDuration(seconds: number): string {
@@ -47,13 +52,6 @@ function formatDuration(seconds: number): string {
 function formatTotal(seconds: number): string {
   const m = Math.floor(seconds / 60)
   const s = Math.round(seconds % 60)
-  return `${m}:${s.toString().padStart(2, '0')}`
-}
-
-function formatClock(seconds: number): string {
-  const safe = Math.max(0, Math.ceil(seconds))
-  const m = Math.floor(safe / 60)
-  const s = safe % 60
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
@@ -83,7 +81,8 @@ interface IosBackgroundSnapshot {
   capturedAt: number
 }
 
-function phaseLabel(phase: string): string {
+function phaseLabel(phase: string, mode: WorkoutMode): string {
+  if (phase === 'work' && mode !== 'intervals') return t(`mode.${mode}`)
   if (phase === 'work') return t('common.work')
   if (phase === 'rest') return t('common.rest')
   if (phase === 'warmup') return t('common.warmup')
@@ -91,7 +90,12 @@ function phaseLabel(phase: string): string {
   return phase
 }
 
-function nextPhaseLabel(phase: string): string {
+function nextPhaseLabel(phase: string, mode: WorkoutMode, currentPhase: string): string {
+  if (phase === 'work' && mode !== 'intervals') {
+    return currentPhase === 'work'
+      ? t('workout.nextRound')
+      : t('workout.nextMode', { mode: t(`mode.${mode}`) })
+  }
   if (phase === 'work') return t('workout.nextWork')
   if (phase === 'rest') return t('workout.nextRest')
   if (phase === 'warmup') return t('workout.nextWarmup')
@@ -169,6 +173,13 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
   const [isBackgroundControlled, setIsBackgroundControlled] = useState(false)
   const startTimeRef = useRef<number>(0)
   const hasStartedRef = useRef(false)
+  // AMRAP rounds and the For Time result live here, mirrored in refs for the
+  // engine listeners and the unmount handler.
+  const [rounds, setRounds] = useState(0)
+  const [resultSeconds, setResultSeconds] = useState<number | null>(null)
+  const roundsRef = useRef(0)
+  const resultRef = useRef<number | null>(null)
+  const lastRoundTapRef = useRef(0)
   const allowCloseRef = useRef(false)
   const prevCountdownRef = useRef<number | null>(null)
   const settingsRef = useRef<AppSettings>(DEFAULT_SETTINGS)
@@ -194,6 +205,43 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
   useEffect(() => {
     void ensureNotificationPermission()
   }, [])
+
+  const updateRounds = useCallback((next: number) => {
+    roundsRef.current = Math.max(0, next)
+    setRounds(roundsRef.current)
+  }, [])
+
+  const updateResult = useCallback((next: number | null) => {
+    resultRef.current = next
+    setResultSeconds(next)
+  }, [])
+
+  // Writes the current session to history, at most once per run.
+  const recordSession = useCallback(() => {
+    const state = timerEngine.getState()
+    if (!hasStartedRef.current || state.status === 'idle') return
+    hasStartedRef.current = false
+
+    const elapsed = startTimeRef.current
+      ? Math.round((Date.now() - startTimeRef.current) / 1000)
+      : Math.round(state.elapsedTotal)
+
+    // AMRAP and For Time are done once their work block is, cool-down or not.
+    const workBlockDone = (state.mode === 'amrap' && state.currentPhase === 'cooldown')
+      || (state.mode === 'fortime' && resultRef.current !== null)
+
+    void addHistoryEntry({
+      id:              generateId(),
+      workoutId,
+      workoutName:     state.workoutName,
+      timestamp:       Date.now(),
+      completed:       state.status === 'complete' || workBlockDone,
+      durationSeconds: elapsed,
+      mode:            state.mode,
+      rounds:          state.mode === 'amrap' ? roundsRef.current : undefined,
+      resultSeconds:   state.mode === 'fortime' ? resultRef.current ?? undefined : undefined,
+    })
+  }, [workoutId])
 
   useEffect(() => {
     if (!isBackgroundControlled) return
@@ -256,6 +304,7 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
               currentRep:  engineState.currentRep,
               workoutName: engineState.workoutName,
               elapsedTotal: engineState.elapsedTotal,
+              mode: engineState.mode,
               audio: {
                 soundCues: currentSettings.soundCues,
                 voiceCues: workout.voiceCues !== undefined ? workout.voiceCues : currentSettings.voiceCues,
@@ -289,6 +338,7 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
         if (Platform.OS === 'android' && (isBackgroundTimerRunning() || isBackgroundControlled)) {
           const bgState = await readBackgroundState()
           if (bgState) {
+            if (bgState.resultSeconds !== undefined) updateResult(bgState.resultSeconds)
             timerEngine.jumpToPosition(
               bgState.stepIndex,
               bgState.countdown,
@@ -412,15 +462,17 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
             ?? currentSettings.phaseColors.work
           startLiveActivity({
             workoutName: state.workoutName,
-            initialState: {
-              phaseName: phaseLabel(state.currentPhase),
-              phaseColorHex: phaseColor,
-              endTime: (Date.now() + state.countdown * 1000) / 1000,
-              phaseIndex: state.currentRep > 0 ? state.currentRep - 1 : 0,
-              totalPhases: state.totalReps || 1,
+            initialState: liveActivityState({
+              mode: state.mode,
+              phase: state.currentPhase,
+              phaseName: phaseLabel(state.currentPhase, state.mode),
+              colorHex: phaseColor,
+              countdown: state.countdown,
+              phaseDuration: state.phaseDuration,
+              currentRep: state.currentRep,
+              totalReps: state.totalReps,
               isPaused: false,
-              pausedSecondsRemaining: 0,
-            },
+            }),
           }).then(async id => {
             if (!id) {
               const status = await getLiveActivitySupportStatus()
@@ -463,6 +515,12 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
     const unsubPhase = timerEngine.onPhaseChange((phase) => {
       // A new step (including a replayed one) must not count as a countdown tick.
       prevCountdownRef.current = null
+      // A work block that starts, or is replayed, starts with a clean score.
+      if (phase === 'work') {
+        const { mode } = timerEngine.getState()
+        if (mode === 'amrap') updateRounds(0)
+        if (mode === 'fortime') updateResult(null)
+      }
       const currentSettings = settingsRef.current
       const w = workoutRef.current
       const effectiveTheme = w?.soundTheme ?? currentSettings.soundTheme
@@ -471,8 +529,8 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
         cuePlayer.play(effectiveTheme)
       }
       if (effectiveVoice) {
-        const { currentRep, totalReps } = timerEngine.getState()
-        cuePlayer.speak(phaseCueText(phase, currentRep, totalReps))
+        const { currentRep, totalReps, mode } = timerEngine.getState()
+        cuePlayer.speak(phaseCueText(phase, currentRep, totalReps, mode))
       }
       if (currentSettings.vibrationCues) {
         buzzForPhaseStart(phase)
@@ -483,15 +541,17 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
       if (liveActivityIdRef.current && engineState.status === 'running') {
         const phaseColor = currentSettings.phaseColors[phase as keyof typeof currentSettings.phaseColors]
           ?? currentSettings.phaseColors.work
-        updateLiveActivity(liveActivityIdRef.current, {
-          phaseName: phaseLabel(phase),
-          phaseColorHex: phaseColor,
-          endTime: (Date.now() + engineState.countdown * 1000) / 1000,
-          phaseIndex: engineState.currentRep > 0 ? engineState.currentRep - 1 : 0,
-          totalPhases: engineState.totalReps || 1,
+        updateLiveActivity(liveActivityIdRef.current, liveActivityState({
+          mode: engineState.mode,
+          phase,
+          phaseName: phaseLabel(phase, engineState.mode),
+          colorHex: phaseColor,
+          countdown: engineState.countdown,
+          phaseDuration: engineState.phaseDuration,
+          currentRep: engineState.currentRep,
+          totalReps: engineState.totalReps,
           isPaused: false,
-          pausedSecondsRemaining: 0,
-        }).catch(() => {})
+        })).catch(() => {})
       }
     })
 
@@ -504,6 +564,9 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
         workout_name: state.workoutName,
         elapsed_seconds: Math.round(state.elapsedTotal),
         total_reps: state.totalReps,
+        mode: state.mode,
+        rounds: state.mode === 'amrap' ? roundsRef.current : undefined,
+        result_seconds: state.mode === 'fortime' ? resultRef.current : undefined,
       })
       const effectiveVoice = w?.voiceCues !== undefined ? w.voiceCues : currentSettings.voiceCues
       if (effectiveVoice) {
@@ -541,21 +604,7 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
         void persistLiveActivityId(null)
       }
 
-      const state = timerEngine.getState()
-      if (!hasStartedRef.current || state.status === 'idle') return
-
-      const elapsed = startTimeRef.current
-        ? Math.round((Date.now() - startTimeRef.current) / 1000)
-        : Math.round(state.elapsedTotal)
-
-      addHistoryEntry({
-        id:              generateId(),
-        workoutId,
-        workoutName:     state.workoutName,
-        timestamp:       Date.now(),
-        completed:       state.status === 'complete',
-        durationSeconds: elapsed,
-      })
+      recordSession()
       timerEngine.stop()
     }
   }, [])
@@ -570,12 +619,22 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
   }, [timerState?.status])
 
   // Circle only starts or resumes — never pauses. Prevents accidental mid-workout pauses.
+  // In AMRAP, a tap during the work block counts a round.
   const handleCircleTap = useCallback(() => {
-    const { status } = timerEngine.getState()
+    const { status, mode, currentPhase } = timerEngine.getState()
+    const now = Date.now()
     if (status === 'idle' || status === 'paused') {
+      lastRoundTapRef.current = now // a double tap to start is not a round
       timerEngine.start()
+      return
     }
-  }, [])
+
+    if (status !== 'running' || mode !== 'amrap' || currentPhase !== 'work') return
+    if (now - lastRoundTapRef.current < ROUND_TAP_DEBOUNCE_MS) return
+    lastRoundTapRef.current = now
+    updateRounds(roundsRef.current + 1)
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {})
+  }, [updateRounds])
 
   // Phase changes only push to the Live Activity while running, and +10s rest is not
   // a phase change, so manual controls push the current position themselves.
@@ -584,16 +643,17 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
     if (!liveActivityIdRef.current || state.status === 'complete') return
 
     const { phaseColors } = settingsRef.current
-    const isPaused = state.status === 'paused'
-    updateLiveActivity(liveActivityIdRef.current, {
-      phaseName: phaseLabel(state.currentPhase),
-      phaseColorHex: phaseColors[state.currentPhase as keyof typeof phaseColors] ?? phaseColors.work,
-      endTime: (Date.now() + state.countdown * 1000) / 1000,
-      phaseIndex: state.currentRep > 0 ? state.currentRep - 1 : 0,
-      totalPhases: state.totalReps || 1,
-      isPaused,
-      pausedSecondsRemaining: isPaused ? state.countdown : 0,
-    }).catch(() => {})
+    updateLiveActivity(liveActivityIdRef.current, liveActivityState({
+      mode: state.mode,
+      phase: state.currentPhase,
+      phaseName: phaseLabel(state.currentPhase, state.mode),
+      colorHex: phaseColors[state.currentPhase] ?? phaseColors.work,
+      countdown: state.countdown,
+      phaseDuration: state.phaseDuration,
+      currentRep: state.currentRep,
+      totalReps: state.totalReps,
+      isPaused: state.status === 'paused',
+    })).catch(() => {})
   }, [])
 
   const handlePauseResume = useCallback(async () => {
@@ -634,20 +694,7 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
       })
       timerEngine.pause()
       // Update Live Activity to show paused state
-      if (liveActivityIdRef.current) {
-        const currentSettings = settingsRef.current
-        const phaseColor = currentSettings.phaseColors[state.currentPhase as keyof typeof currentSettings.phaseColors]
-          ?? currentSettings.phaseColors.work
-        updateLiveActivity(liveActivityIdRef.current, {
-          phaseName: phaseLabel(state.currentPhase),
-          phaseColorHex: phaseColor,
-          endTime: (Date.now() + state.countdown * 1000) / 1000,
-          phaseIndex: state.currentRep > 0 ? state.currentRep - 1 : 0,
-          totalPhases: state.totalReps || 1,
-          isPaused: true,
-          pausedSecondsRemaining: state.countdown,
-        }).catch(() => {})
-      }
+      syncLiveActivity()
       return
     }
 
@@ -662,26 +709,14 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
       })
       timerEngine.start()
       // Update Live Activity back to running
-      if (liveActivityIdRef.current) {
-        const currentSettings = settingsRef.current
-        const phaseColor = currentSettings.phaseColors[state.currentPhase as keyof typeof currentSettings.phaseColors]
-          ?? currentSettings.phaseColors.work
-        updateLiveActivity(liveActivityIdRef.current, {
-          phaseName: phaseLabel(state.currentPhase),
-          phaseColorHex: phaseColor,
-          endTime: (Date.now() + state.countdown * 1000) / 1000,
-          phaseIndex: state.currentRep > 0 ? state.currentRep - 1 : 0,
-          totalPhases: state.totalReps || 1,
-          isPaused: false,
-          pausedSecondsRemaining: 0,
-        }).catch(() => {})
-      }
+      syncLiveActivity()
     }
-  }, [isBackgroundControlled])
+  }, [isBackgroundControlled, syncLiveActivity])
 
   const handleSkip = useCallback(async () => {
     const state = timerEngine.getState()
-    await trackEvent('workout_skipped', {
+    // Not awaited: a second tap in the gap would skip the next phase too.
+    void trackEvent('workout_skipped', {
       workout_id: workoutId,
       workout_name: state.workoutName,
       phase: state.currentPhase,
@@ -693,6 +728,11 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
       return
     }
 
+    // Skipping a For Time work block is finishing it.
+    const current = timerEngine.getState()
+    if (countsUp(current.mode, current.currentPhase)) {
+      updateResult(current.phaseDuration - current.countdown)
+    }
     timerEngine.skipToNextStep()
     syncLiveActivity()
   }, [isBackgroundControlled, syncLiveActivity])
@@ -748,6 +788,9 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
       ...workoutAnalyticsParams(workout),
       source: 'complete_screen',
     })
+    recordSession()
+    updateRounds(0)
+    updateResult(null)
     hasStartedRef.current = false
     startTimeRef.current = 0
     timerEngine.load(workout)
@@ -758,9 +801,13 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
   }
 
   const isDone  = timerState.status === 'complete'
+  const { mode } = timerState
+  const isOpenBlock = (mode === 'amrap' || mode === 'fortime') && timerState.currentPhase === 'work'
   const inProgress = timerState.status === 'running' || timerState.status === 'paused'
-  const canSkip = timerState.nextPhase !== null
+  // An open block is ended with Finish (For Time) or by its cap, never skipped.
+  const canSkip = !isOpenBlock && timerState.nextPhase !== null
   const canGoBack = timerEngine.canGoBack()
+  const showNextDuration = !isUncapped(mode, timerState.nextPhaseDuration)
 
   // Completion screen
   if (isDone) {
@@ -781,13 +828,30 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
               </Svg>
             </View>
             <Text style={styles.doneName}>{timerState.workoutName}</Text>
-            {timerState.totalReps > 1 ? (
+            {mode === 'amrap' ? (
+              // The last round is often tapped late, so it can be fixed here.
+              <View style={styles.roundsRow}>
+                <TouchableOpacity style={styles.roundsBtn} onPress={() => updateRounds(rounds - 1)} hitSlop={8}>
+                  <Text style={styles.roundsBtnText}>−</Text>
+                </TouchableOpacity>
+                <Text style={styles.doneStats}>{t('workout.roundCount', { count: rounds })}</Text>
+                <TouchableOpacity style={styles.roundsBtn} onPress={() => updateRounds(rounds + 1)} hitSlop={8}>
+                  <Text style={styles.roundsBtnText}>+</Text>
+                </TouchableOpacity>
+              </View>
+            ) : mode === 'fortime' ? (
               <Text style={styles.doneStats}>
-                {t('workout.repsComplete', { count: timerState.totalReps })}
+                {resultSeconds === null ? t('workout.capReached') : t('workout.finishedIn')}
+              </Text>
+            ) : timerState.totalReps > 1 ? (
+              <Text style={styles.doneStats}>
+                {t(mode === 'emom' ? 'workout.roundsComplete' : 'workout.repsComplete', { count: timerState.totalReps })}
               </Text>
             ) : null}
             <Text style={styles.doneTime}>
-              {formatTotal(timerState.elapsedTotal)}
+              {mode === 'fortime' && resultSeconds !== null
+                ? formatClock(resultSeconds)
+                : formatTotal(timerState.elapsedTotal)}
             </Text>
           </View>
           <TouchableOpacity style={styles.doneBtn} onPress={handleStartAgain}>
@@ -856,6 +920,7 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
           <CircularTimer
             state={timerState}
             onPress={handleCircleTap}
+            rounds={rounds}
             phaseColors={{
               ...settings.phaseColors,
               ...(workout?.workColor ? { work: workout.workColor } : {}),
@@ -869,26 +934,47 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
           {timerState.nextPhase ? (
             <>
               <Text style={styles.nextLabel}>
-                {nextPhaseLabel(timerState.nextPhase)}
+                {nextPhaseLabel(timerState.nextPhase, mode, timerState.currentPhase)}
               </Text>
-              <Text style={styles.nextDuration}>
-                {formatDuration(timerState.nextPhaseDuration)}
-              </Text>
+              {showNextDuration ? (
+                <Text style={styles.nextDuration}>
+                  {formatDuration(timerState.nextPhaseDuration)}
+                </Text>
+              ) : null}
             </>
-          ) : (
+          ) : isOpenBlock ? null : (
             <Text style={styles.nextLabel}>{t('workout.lastPhase')}</Text>
           )}
           {inProgress ? (
             <View style={styles.controls}>
               {/* Always takes up its row, so the buttons below don't move between phases. */}
-              <TouchableOpacity
-                style={[styles.controlBtn, timerState.currentPhase !== 'rest' && styles.controlHidden]}
-                onPress={() => handleStepControl('add_rest')}
-                disabled={timerState.currentPhase !== 'rest'}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.controlBtnText}>{t('workout.addRest', { count: REST_EXTENSION_SECONDS })}</Text>
-              </TouchableOpacity>
+              {mode === 'fortime' && isOpenBlock ? (
+                <TouchableOpacity
+                  style={[styles.controlBtn, styles.finishBtn]}
+                  onPress={() => void handleSkip()}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.controlBtnText, styles.finishBtnText]}>{t('workout.finish')}</Text>
+                </TouchableOpacity>
+              ) : mode === 'amrap' && isOpenBlock ? (
+                <TouchableOpacity
+                  style={[styles.controlBtn, rounds === 0 && styles.controlDisabled]}
+                  onPress={() => updateRounds(rounds - 1)}
+                  disabled={rounds === 0}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.controlBtnText}>{t('workout.undoRound')}</Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  style={[styles.controlBtn, timerState.currentPhase !== 'rest' && styles.controlHidden]}
+                  onPress={() => handleStepControl('add_rest')}
+                  disabled={timerState.currentPhase !== 'rest'}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.controlBtnText}>{t('workout.addRest', { count: REST_EXTENSION_SECONDS })}</Text>
+                </TouchableOpacity>
+              )}
               <View style={styles.controlRow}>
                 <TouchableOpacity
                   style={[styles.controlBtn, !canGoBack && styles.controlDisabled]}
@@ -1019,6 +1105,32 @@ function createStyles(C: ReturnType<typeof useColors>) {
       fontSize:   FontSize.sm,
       fontWeight: FontWeight.semibold,
       color:      C.accent,
+    },
+    finishBtn: {
+      paddingHorizontal: Spacing.xxl,
+      borderColor:       C.accent,
+      backgroundColor:   C.accent,
+    },
+    finishBtnText: {
+      color: C.accentText,
+    },
+    roundsRow: {
+      flexDirection: 'row',
+      alignItems:    'center',
+      gap:           Spacing.md,
+    },
+    roundsBtn: {
+      width:           36,
+      height:          36,
+      borderRadius:    18,
+      alignItems:      'center',
+      justifyContent:  'center',
+      backgroundColor: 'rgba(255,255,255,0.2)',
+    },
+    roundsBtnText: {
+      fontSize:   FontSize.xl,
+      fontWeight: FontWeight.bold,
+      color:      '#FFFFFF',
     },
     controlDisabled: {
       opacity: 0.35,
