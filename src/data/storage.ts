@@ -132,6 +132,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   soundCues:      true,
   voiceCues:      true,
   countdownBeeps: true,
+  vibrationCues:  true,
   finalCountdown: 3,
   darkMode:       'system',
   locale:         'system',

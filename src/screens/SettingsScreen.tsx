@@ -593,6 +593,18 @@ export default function SettingsScreen() {
               />
             </>
           ) : null}
+          <Divider />
+          <View style={styles.row}>
+            <View style={styles.rowText}>
+              <Text style={styles.rowLabel}>{t('settings.vibration')}</Text>
+              <Text style={styles.rowDescription}>{t('settings.vibrationHelp')}</Text>
+            </View>
+            <Switch
+              value={settings.vibrationCues}
+              onValueChange={value => { void update({ vibrationCues: value }) }}
+              trackColor={{ true: C.accent }}
+            />
+          </View>
         </View>
 
         <SectionHeader title={t('settings.colors')} subtitle={t('settings.colorsSubtitle')} />

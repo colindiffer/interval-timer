@@ -16,6 +16,7 @@ import BackgroundService from 'react-native-background-actions'
 import { PermissionsAndroid, Platform } from 'react-native'
 import { cuePlayer } from '../audio/cuePlayer'
 import { isHalfway, phaseCueText } from '../audio/voiceCues'
+import { buzzForPhaseStart, buzzLong, buzzShort, isWorkWarningTick } from '../audio/vibrationCues'
 import { PhaseType, SoundThemeId } from '../types'
 import { readAndClearNativeBackgroundCommand } from '../native/BackgroundTimerActions'
 import { endLiveActivity, updateLiveActivity } from '../../modules/live-activity'
@@ -73,6 +74,7 @@ interface BgAudioConfig {
   countdownBeeps: boolean
   finalCountdown: number
   soundTheme: SoundThemeId
+  vibrationCues: boolean
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -253,7 +255,18 @@ const bgTimerTask = async (taskDataArguments: any): Promise<void> => {
     }
   }
 
+  const playWorkWarningBuzz = (): void => {
+    const nextPhase = sequence[stepIndex + 1]?.type ?? null
+    if (audio.vibrationCues && isWorkWarningTick(nextPhase, countdown)) {
+      buzzShort()
+    }
+  }
+
   const playPhaseCue = async ({ type, rep }: BgPhaseStep): Promise<void> => {
+    if (audio.vibrationCues) {
+      buzzForPhaseStart(type)
+    }
+
     if (audio.soundCues) {
       await cuePlayer.play(audio.soundTheme)
     }
@@ -264,6 +277,10 @@ const bgTimerTask = async (taskDataArguments: any): Promise<void> => {
   }
 
   const playCompleteCue = async (): Promise<void> => {
+    if (audio.vibrationCues && sequence[sequence.length - 1].type === 'work') {
+      buzzLong()
+    }
+
     if (audio.voiceCues) {
       await cuePlayer.speak(t('voice.complete'))
     }
@@ -373,6 +390,7 @@ const bgTimerTask = async (taskDataArguments: any): Promise<void> => {
         continue
       }
 
+      playWorkWarningBuzz()
       await playCountdownCue()
       await playHalfwayCue()
       await persist()

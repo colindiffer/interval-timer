@@ -19,6 +19,7 @@ import CircularTimer from '../components/CircularTimer'
 import ExitButton from '../components/ExitButton'
 import { cuePlayer } from '../audio/cuePlayer'
 import { isHalfway, phaseCueText } from '../audio/voiceCues'
+import { buzzForPhaseStart, buzzLong, buzzShort, isWorkWarningTick } from '../audio/vibrationCues'
 import {
   startBackgroundTimer, stopBackgroundTimer, readBackgroundState,
   isBackgroundTimerRunning, pauseBackgroundTimer, resumeBackgroundTimer,
@@ -297,6 +298,7 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
                 countdownBeeps: currentSettings.countdownBeeps,
                 finalCountdown: currentSettings.finalCountdown,
                 soundTheme: workout.soundTheme ?? currentSettings.soundTheme,
+                vibrationCues: currentSettings.vibrationCues,
               },
               phaseColors: currentSettings.phaseColors,
             })
@@ -418,6 +420,16 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
         cuePlayer.speak(t('voice.halfway'))
       }
 
+      if (
+        currentSettings.vibrationCues
+        && state.status === 'running'
+        && previousCountdown !== null
+        && state.countdown < previousCountdown
+        && isWorkWarningTick(state.nextPhase, state.countdown)
+      ) {
+        buzzShort()
+      }
+
       prevCountdownRef.current = state.countdown
 
       if (!hasStartedRef.current && state.status === 'running') {
@@ -496,6 +508,9 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
         const { currentRep, totalReps } = timerEngine.getState()
         cuePlayer.speak(phaseCueText(phase, currentRep, totalReps))
       }
+      if (currentSettings.vibrationCues) {
+        buzzForPhaseStart(phase)
+      }
 
       // Update Live Activity for new phase
       const engineState = timerEngine.getState()
@@ -527,6 +542,10 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
       const effectiveVoice = w?.voiceCues !== undefined ? w.voiceCues : currentSettings.voiceCues
       if (effectiveVoice) {
         cuePlayer.speak(t('voice.complete'))
+      }
+      // Without a cool-down, this is the only signal that the last work phase ended.
+      if (currentSettings.vibrationCues && state.currentPhase === 'work') {
+        buzzLong()
       }
       if (liveActivityIdRef.current) {
         endLiveActivity(liveActivityIdRef.current).catch(() => {})

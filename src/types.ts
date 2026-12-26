@@ -55,6 +55,7 @@ export interface AppSettings {
   soundCues: boolean
   voiceCues: boolean
   countdownBeeps: boolean
+  vibrationCues: boolean
   finalCountdown: number
   darkMode: boolean | 'system'
   locale: LocalePreference
