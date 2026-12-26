@@ -18,6 +18,7 @@ import { Spacing, Radius, FontSize, FontWeight, useColors, useTheme } from '../t
 import CircularTimer from '../components/CircularTimer'
 import ExitButton from '../components/ExitButton'
 import { cuePlayer } from '../audio/cuePlayer'
+import { isHalfway, phaseCueText } from '../audio/voiceCues'
 import {
   startBackgroundTimer, stopBackgroundTimer, readBackgroundState,
   isBackgroundTimerRunning, pauseBackgroundTimer, resumeBackgroundTimer,
@@ -407,6 +408,14 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
 
       if (isCountdownTick && effectiveVoice) {
         cuePlayer.speak(String(state.countdown))
+      } else if (
+        effectiveVoice
+        && state.status === 'running'
+        && previousCountdown !== null
+        && state.countdown < previousCountdown
+        && isHalfway(state.currentPhase, state.countdown, state.phaseDuration)
+      ) {
+        cuePlayer.speak(t('voice.halfway'))
       }
 
       prevCountdownRef.current = state.countdown
@@ -484,7 +493,8 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
         cuePlayer.play(effectiveTheme)
       }
       if (effectiveVoice) {
-        cuePlayer.speak(phase)
+        const { currentRep, totalReps } = timerEngine.getState()
+        cuePlayer.speak(phaseCueText(phase, currentRep, totalReps))
       }
 
       // Update Live Activity for new phase
@@ -516,7 +526,7 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
       })
       const effectiveVoice = w?.voiceCues !== undefined ? w.voiceCues : currentSettings.voiceCues
       if (effectiveVoice) {
-        cuePlayer.speak('complete')
+        cuePlayer.speak(t('voice.complete'))
       }
       if (liveActivityIdRef.current) {
         endLiveActivity(liveActivityIdRef.current).catch(() => {})

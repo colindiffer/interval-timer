@@ -104,6 +104,13 @@ const translations: Record<SupportedLocale, TranslationTable> = {
     'builder.workColor': 'Work colour',
     'builder.restColor': 'Rest colour',
     'builder.soundOverride': 'Sound override',
+    'voice.work': 'Work',
+    'voice.rest': 'Rest',
+    'voice.warmup': 'Warm up',
+    'voice.cooldown': 'Cool down',
+    'voice.lastRound': 'Last round',
+    'voice.halfway': 'Halfway',
+    'voice.complete': 'Done',
     'builder.voiceCues': 'Voice cues',
     'builder.voiceCuesHelp': 'Count down and announce phases for this workout.',
     'builder.preview': 'PREVIEW',
@@ -343,6 +350,13 @@ const translations: Record<SupportedLocale, TranslationTable> = {
     'builder.workColor': 'Color de trabajo',
     'builder.restColor': 'Color de descanso',
     'builder.soundOverride': 'Sonido personalizado',
+    'voice.work': 'Trabajo',
+    'voice.rest': 'Descanso',
+    'voice.warmup': 'Calentamiento',
+    'voice.cooldown': 'Enfriamiento',
+    'voice.lastRound': 'Última ronda',
+    'voice.halfway': 'Mitad',
+    'voice.complete': 'Terminado',
     'builder.voiceCues': 'Indicaciones de voz',
     'builder.voiceCuesHelp': 'Cuenta atras y anuncia las fases para este entrenamiento.',
     'builder.preview': 'VISTA PREVIA',
@@ -527,6 +541,13 @@ const translations: Record<SupportedLocale, TranslationTable> = {
     'builder.workColor': 'Couleur travail',
     'builder.restColor': 'Couleur repos',
     'builder.soundOverride': 'Son personnalise',
+    'voice.work': 'Effort',
+    'voice.rest': 'Repos',
+    'voice.warmup': 'Échauffement',
+    'voice.cooldown': 'Retour au calme',
+    'voice.lastRound': 'Dernière série',
+    'voice.halfway': 'Mi-temps',
+    'voice.complete': 'Terminé',
     'builder.voiceCues': 'Indications vocales',
     'builder.voiceCuesHelp': "Compte a rebours et annonce les phases pour cet entrainement.",
     'builder.preview': 'APERCU',
@@ -711,6 +732,13 @@ const translations: Record<SupportedLocale, TranslationTable> = {
     'builder.workColor': 'Arbeitsfarbe',
     'builder.restColor': 'Pausenfarbe',
     'builder.soundOverride': 'Sound-Ueberschreibung',
+    'voice.work': 'Belastung',
+    'voice.rest': 'Pause',
+    'voice.warmup': 'Aufwärmen',
+    'voice.cooldown': 'Abkühlen',
+    'voice.lastRound': 'Letzte Runde',
+    'voice.halfway': 'Halbzeit',
+    'voice.complete': 'Fertig',
     'builder.voiceCues': 'Sprachansagen',
     'builder.voiceCuesHelp': 'Zaehlt herunter und sagt die Phasen fuer dieses Workout an.',
     'builder.preview': 'VORSCHAU',
@@ -923,6 +951,13 @@ const translations: Record<SupportedLocale, TranslationTable> = {
     'builder.workColor': 'Cor do trabalho',
     'builder.restColor': 'Cor do descanso',
     'builder.soundOverride': 'Som personalizado',
+    'voice.work': 'Trabalho',
+    'voice.rest': 'Descanso',
+    'voice.warmup': 'Aquecimento',
+    'voice.cooldown': 'Volta à calma',
+    'voice.lastRound': 'Última rodada',
+    'voice.halfway': 'Metade',
+    'voice.complete': 'Concluído',
     'builder.voiceCues': 'Avisos por voz',
     'builder.voiceCuesHelp': 'Conta regressiva e anuncio das fases deste treino.',
     'builder.preview': 'PREVIA',
@@ -1106,6 +1141,13 @@ const translations: Record<SupportedLocale, TranslationTable> = {
     'builder.workColor': '運動カラー',
     'builder.restColor': '休憩カラー',
     'builder.soundOverride': 'サウンド設定',
+    'voice.work': '運動',
+    'voice.rest': '休憩',
+    'voice.warmup': 'ウォームアップ',
+    'voice.cooldown': 'クールダウン',
+    'voice.lastRound': 'ラストラウンド',
+    'voice.halfway': '半分経過',
+    'voice.complete': '終了',
     'builder.voiceCues': '音声キュー',
     'builder.voiceCuesHelp': 'このワークアウトのカウントダウンとフェーズ案内を行います。',
     'builder.preview': 'プレビュー',
@@ -1247,6 +1289,23 @@ function resolveLocale(localeSetting: LocalePreference): SupportedLocale {
 
 export function getLocale(): SupportedLocale {
   return resolveLocale(localeOverride)
+}
+
+const SPEECH_LANGUAGES: Record<SupportedLocale, string> = {
+  en: 'en-US',
+  es: 'es-ES',
+  fr: 'fr-FR',
+  de: 'de-DE',
+  'pt-BR': 'pt-BR',
+  ja: 'ja-JP',
+}
+
+/** Voice for spoken cues: the device's regional accent when it matches the app language. */
+export function getSpeechLanguage(): string {
+  const locale = getLocale()
+  const device = detectRawLocale().replace('_', '-')
+  if (/^[a-z]{2}-[A-Z]{2}$/.test(device) && device.slice(0, 2) === locale.slice(0, 2)) return device
+  return SPEECH_LANGUAGES[locale]
 }
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {

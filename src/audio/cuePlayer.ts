@@ -1,13 +1,7 @@
 import { Audio } from 'expo-av'
 import * as Speech from 'expo-speech'
-import { PhaseType, SoundThemeId } from '../types'
-
-const PHASE_VOICE_TEXT: Record<PhaseType, string> = {
-  work:     'Run',
-  rest:     'Rest',
-  warmup:   'Warm up',
-  cooldown: 'Cool down',
-}
+import { getSpeechLanguage } from '../i18n'
+import { SoundThemeId } from '../types'
 
 const SOURCES: Record<SoundThemeId, number> = {
   beep:    require('../../assets/sounds/beep.mp3'),
@@ -77,13 +71,10 @@ class CuePlayer {
     }
   }
 
-  async speak(cue: PhaseType | 'complete' | string): Promise<void> {
+  async speak(text: string): Promise<void> {
     try {
-      const text = cue === 'complete'
-        ? 'Done'
-        : PHASE_VOICE_TEXT[cue as PhaseType] ?? cue
       Speech.stop()
-      Speech.speak(text, { rate: 0.9 })
+      Speech.speak(text, { rate: 0.9, language: getSpeechLanguage() })
     } catch {
       // Ignore speech failures.
     }

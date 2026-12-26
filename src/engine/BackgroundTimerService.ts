@@ -15,6 +15,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import BackgroundService from 'react-native-background-actions'
 import { PermissionsAndroid, Platform } from 'react-native'
 import { cuePlayer } from '../audio/cuePlayer'
+import { isHalfway, phaseCueText } from '../audio/voiceCues'
 import { PhaseType, SoundThemeId } from '../types'
 import { readAndClearNativeBackgroundCommand } from '../native/BackgroundTimerActions'
 import { endLiveActivity, updateLiveActivity } from '../../modules/live-activity'
@@ -245,19 +246,26 @@ const bgTimerTask = async (taskDataArguments: any): Promise<void> => {
     }
   }
 
-  const playPhaseCue = async (phase: PhaseType): Promise<void> => {
+  const playHalfwayCue = async (): Promise<void> => {
+    const step = sequence[stepIndex]
+    if (audio.voiceCues && isHalfway(step.type, countdown, step.duration)) {
+      await cuePlayer.speak(t('voice.halfway'))
+    }
+  }
+
+  const playPhaseCue = async ({ type, rep }: BgPhaseStep): Promise<void> => {
     if (audio.soundCues) {
       await cuePlayer.play(audio.soundTheme)
     }
 
     if (audio.voiceCues) {
-      await cuePlayer.speak(phase)
+      await cuePlayer.speak(phaseCueText(type, rep, totalReps))
     }
   }
 
   const playCompleteCue = async (): Promise<void> => {
     if (audio.voiceCues) {
-      await cuePlayer.speak('complete')
+      await cuePlayer.speak(t('voice.complete'))
     }
   }
 
@@ -304,7 +312,7 @@ const bgTimerTask = async (taskDataArguments: any): Promise<void> => {
     }
 
     countdown = sequence[stepIndex].duration
-    await playPhaseCue(sequence[stepIndex].type)
+    await playPhaseCue(sequence[stepIndex])
     await persist()
     return 'continue'
   }
@@ -366,6 +374,7 @@ const bgTimerTask = async (taskDataArguments: any): Promise<void> => {
       }
 
       await playCountdownCue()
+      await playHalfwayCue()
       await persist()
     }
 
