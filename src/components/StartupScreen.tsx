@@ -1,15 +1,30 @@
-import React, { useEffect, useRef } from 'react'
-import { Animated, Easing, StyleSheet, Text, View } from 'react-native'
+import React, { useEffect, useRef, useState } from 'react'
+import { Animated, Easing, Image, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { FontSize, FontWeight, Radius, Spacing, useColors } from '../theme'
 import Logo from './Logo'
 
 const LOADING_DURATION_MS = 3000
+const STUDIO_HOLD_MS = 1500
+const STUDIO_FADE_MS = 400
 
 export default function StartupScreen() {
   const C = useColors()
   const styles = createStyles(C)
   const progress = useRef(new Animated.Value(0)).current
+  const studioOpacity = useRef(new Animated.Value(1)).current
+  const [studioDone, setStudioDone] = useState(false)
+
+  useEffect(() => {
+    Animated.timing(studioOpacity, {
+      toValue: 0,
+      delay: STUDIO_HOLD_MS,
+      duration: STUDIO_FADE_MS,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) setStudioDone(true)
+    })
+  }, [studioOpacity])
 
   useEffect(() => {
     Animated.timing(progress, {
@@ -26,6 +41,7 @@ export default function StartupScreen() {
   })
 
   return (
+    <View style={styles.root}>
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
       <View style={styles.content}>
         <View style={styles.logoShell}>
@@ -37,6 +53,18 @@ export default function StartupScreen() {
         </View>
       </View>
     </SafeAreaView>
+      {studioDone ? null : (
+        // DifferApps studio mark, shown on every launch before the app's own loading screen
+        <Animated.View style={[styles.studio, { opacity: studioOpacity }]}>
+          <Image
+            source={require('../../assets/differapps-splash.png')}
+            style={styles.studioImage}
+            resizeMode="cover"
+            accessibilityLabel="DifferApps"
+          />
+        </Animated.View>
+      )}
+    </View>
   )
 }
 
@@ -45,6 +73,14 @@ function createStyles(C: ReturnType<typeof useColors>) {
     root: {
       flex: 1,
       backgroundColor: C.bg,
+    },
+    studio: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: '#03071F',
+    },
+    studioImage: {
+      width: '100%',
+      height: '100%',
     },
     content: {
       flex: 1,
